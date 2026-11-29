@@ -5,7 +5,7 @@ Runs inside a Cloudflare Container behind the scriptcheck Worker. Stdlib only, p
   GET  /health            -> "ok"
   POST /audio   {"url"}   -> audio/mpeg, metadata in the X-Meta header (base64 JSON)
   POST /convert <bytes>   -> audio/mpeg (for uploaded video/audio files)
-  POST /list {"platform", "username", "limit"} -> {"posts": [...]}, an account's newest posts (TikTok)
+  POST /list {"platform", "username", "limit"} -> {"posts": [...]}, an account's newest posts with views (TikTok)
 Errors come back as JSON {"error": code, "message": text}.
 """
 import base64
@@ -110,7 +110,7 @@ def list_profile(platform, username, limit):
         raise Fail(422, "unsupported", "Only TikTok accounts can be listed.")
     cmd = ["yt-dlp", "--flat-playlist", "--no-warnings", "--socket-timeout", "20",
            "--playlist-items", f"1:{limit}", "-J", f"https://www.tiktok.com/@{username}"]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     try:
         data = json.loads(p.stdout or "null") or {}
     except json.JSONDecodeError:
@@ -131,6 +131,7 @@ def list_profile(platform, username, limit):
             "url": e.get("url") or f"https://www.tiktok.com/@{username}/video/{e['id']}",
             "duration": e.get("duration"),
             "timestamp": e.get("timestamp"),
+            "views": e.get("view_count"),
             "title": (e.get("title") or e.get("description") or "")[:140],
         })
     return posts
@@ -190,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
                 username = str(req.get("username") or "").strip().lstrip("@")
                 if not username or not all(c.isalnum() or c in "._" for c in username) or len(username) > 30:
                     raise Fail(400, "bad_handle", "That doesn't look like a username.")
-                limit = max(1, min(int(req.get("limit") or 20), 40))
+                limit = max(1, min(int(req.get("limit") or 20), 60))
                 posts = list_profile(str(req.get("platform") or ""), username, limit)
                 return self.send(200, json.dumps({"posts": posts}).encode(), "application/json")
             if self.path == "/convert":

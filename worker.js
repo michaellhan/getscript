@@ -6,8 +6,9 @@
 //   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
 //   GET  /scriptcheck/api/job/<id>            -> progress of a link check started by /transcribe
 //   GET  /scriptcheck/api/account/<platform>/<id> -> every checked reel by one account, with totals
-//   POST /scriptcheck/api/scan      {input, min?} -> scan an account's 10 newest videos (TikTok @handle or
-//                                    profile link, or several pasted reel links); returns the scan
+//   POST /scriptcheck/api/scan      {input, min?, sort?} -> scan 10 of an account's videos: by default the
+//                                    most viewed of its last 50 that are 30s+ (sort "new" = newest first);
+//                                    TikTok/Instagram @handle or profile link, or several pasted reel links
 //   GET  /scriptcheck/api/scan/<id>              -> a scan's progress and report (what ?s=<id> opens)
 //   POST /scriptcheck/api/admin/usage (x-admin-token) -> paid Pangram calls and words per UTC day
 //
@@ -647,15 +648,17 @@ async function getResult(env, id) {
 
 /* ---------- account scans ---------- */
 
-// A scan lists an account's newest videos and checks them one after another (two at a time) in a
+// A scan lists an account's last 50 videos, keeps those at least `min` seconds long, orders them by
+// views (sort "top", the default) or date ("new"), and checks them one after another (two at a time) in a
 // Durable Object driven by its alarm, so it finishes even if the visitor leaves. Transcripts and
 // verdicts go through the same caches as single checks, so videos checked before cost nothing.
-// Scan ids are readable and per day: tiktok-<user>-<min seconds>-<yyyymmdd>, or links-<hash> for a
+// Scan ids are readable and per day: tiktok-<user>-<min seconds>[t = top]-<yyyymmdd>, or links-<hash> for a
 // pasted list of links. Instagram profiles are listed through Apify (listInstagram), TikTok's by yt-dlp.
 const SCAN_TARGET = 10;       // verdicts wanted
 const SCAN_MAX_TRIES = 16;    // videos tried at most (some have no speech, or are too long)
 const SCAN_PARALLEL = 2;
-const SCAN_ID = /^(tiktok|instagram|auto)-[\w.]{1,30}-\d{1,3}-\d{8}$|^links-[0-9a-f]{12}$/;
+const SCAN_LIST = 50;         // recent videos listed to choose from
+const SCAN_ID = /^(tiktok|instagram|auto)-[\w.]{1,30}-\d{1,3}t?-\d{8}$|^links-[0-9a-f]{12}$/;
 
 function profileOf(raw) {
   const s = String(raw || "").trim();
@@ -671,7 +674,8 @@ async function startScan(request, env, ip) {
   if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected, so accounts can't be scanned right now.");
   const body = await request.json().catch(() => ({}));
   const input = String(body.input || "").trim();
-  const min = [0, 30, 60].includes(Number(body.min)) ? Number(body.min) : 0;
+  const sort = body.sort === "new" ? "new" : "top";
+  const min = [0, 30, 60].includes(Number(body.min)) ? Number(body.min) : sort === "top" ? 30 : 0;
   const links = [...new Set((input.match(/https?:\/\/\S+?(?=https?:\/\/|\s|$)/gi) || [])
     .map((l) => l.replace(/^http:/, "https:").replace(/[),.]+$/, "")).filter((l) => okHost(l) && !profileOf(l)))];
 
@@ -692,7 +696,7 @@ async function startScan(request, env, ip) {
     if (who.platform === "instagram" && !env.APIFY_TOKEN)
       return oops(422, "ig_profiles", "Instagram won't list an account's reels without a login. Paste several of their reel links into the box instead, and they'll be checked together.");
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    init = { id: `${who.platform}-${who.username}-${min}-${day}`, ...who, min };
+    init = { id: `${who.platform}-${who.username}-${min}${sort === "top" ? "t" : ""}-${day}`, ...who, min, sort };
   }
 
   const stub = env.SCANS.get(env.SCANS.idFromName(init.id));
@@ -745,7 +749,7 @@ async function listProfile(env, platform, username, admin) {
   const res = await fetcher.fetch(new Request("http://fetcher/list", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ platform, username, limit: 30 }),
+    body: JSON.stringify({ platform, username, limit: SCAN_LIST }),
   }));
   const raw = await res.text();
   let body = {};
@@ -757,7 +761,7 @@ async function listProfile(env, platform, username, admin) {
 }
 
 // Instagram won't list a profile's reels without a login, so this asks Apify's Instagram Reel Scraper
-// (apify~instagram-reel-scraper, pay per reel: about $0.0026 each, so ~5 cents a scan). Capped per day
+// (apify~instagram-reel-scraper, pay per reel: about $0.0026 each, so ~13 cents for 50). Capped per day
 // for everyone together (IG_LISTS_PER_DAY) and per run (maxTotalChargeUsd). Needs the APIFY_TOKEN secret.
 async function listInstagram(env, username, admin) {
   if (!env.APIFY_TOKEN) throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead.");
@@ -766,9 +770,9 @@ async function listInstagram(env, username, admin) {
   if (cached) return cached;
   const gate = await allow(env, admin ? ADMIN : "apify", "iglist", 100000, Number(env.IG_LISTS_PER_DAY || 40));
   if (!gate.ok) throw fail(429, "daily_cap", "Instagram scans hit their daily limit. It resets at midnight UTC; TikTok scans still work.");
-  const limit = 20;
+  const limit = SCAN_LIST;
   const res = await fetch(
-    `https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items?maxItems=${limit}&maxTotalChargeUsd=0.15`, {
+    `https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items?maxItems=${limit}&maxTotalChargeUsd=0.20`, {
       method: "POST",
       headers: { "Authorization": `Bearer ${env.APIFY_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify({ username: [username], resultsLimit: limit, skipPinnedPosts: true, skipTrialReels: true }),
@@ -797,6 +801,7 @@ async function listInstagram(env, username, admin) {
       id: i.shortCode,
       url: `https://www.instagram.com/reel/${i.shortCode}/`,
       duration: typeof i.videoDuration === "number" ? Math.round(i.videoDuration) : null,
+      views: i.videoPlayCount ?? i.videoViewCount ?? null,
       timestamp: i.timestamp ? Math.floor(Date.parse(i.timestamp) / 1000) || null : null,
       title: String(i.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
       name: i.ownerFullName || null,
@@ -928,15 +933,16 @@ export class Scans extends DurableObject {
         if (!scan.name && posts[0]?.name && posts[0].name !== scan.username) scan.name = String(posts[0].name).slice(0, 100);
         const picks = posts
           .filter((p) => !scan.min || !p.duration || p.duration >= scan.min)
-          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+          .sort((a, b) => (scan.sort === "top" ? (b.views ?? -1) - (a.views ?? -1) : 0) || (b.timestamp || 0) - (a.timestamp || 0));
         scan.found = posts.length;
         scan.items = picks.slice(0, SCAN_MAX_TRIES).map((p) => ({
-          url: p.url, duration: p.duration || null, title: p.title || "", timestamp: p.timestamp || null, state: "queued",
+          url: p.url, duration: p.duration || null, title: p.title || "", timestamp: p.timestamp || null,
+          views: p.views ?? null, state: "queued",
         }));
         if (scan.items.length) scan.status = "running";
         else Object.assign(scan, {
           status: "error", error: "no_videos",
-          message: posts.length ? `None of @${scan.username}'s recent videos are ${scan.min} seconds or longer.` : `@${scan.username} has no videos to check.`,
+          message: posts.length ? `None of @${scan.username}'s last ${posts.length} videos are ${scan.min} seconds or longer.` : `@${scan.username} has no videos to check.`,
         });
         await save();
         if (scan.status === "running") await this.ctx.storage.setAlarm(Date.now());

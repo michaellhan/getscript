@@ -636,6 +636,12 @@ for (const [id, on] of [["tabOne", false], ["tabAcct", true]]) {
 }
 
 const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
+const sortPick = () => document.querySelector('input[name="sort"]:checked')?.value || "top";
+for (const r of document.querySelectorAll('input[name="sort"]'))
+  r.addEventListener("change", () => {
+    $("scanHow").textContent = sortPick() === "new" ? "Checks their 10 newest videos" : "Checks the 10 most viewed of their last 50 videos";
+  });
+const fmtViews = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M views` : n >= 1e3 ? `${Math.round(n / 1e3)}K views` : `${n} views`;
 const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "auto";
 const SCAN_STATE = { queued: "Waiting", fetching: "Getting the audio…", judging: "Asking Pangram…" };
 let scanPoll = 0;
@@ -651,7 +657,7 @@ async function startScan(v, platform = platformPick()) {
   status("Starting the scan…");
   progress(8, 4);
   try {
-    const s = await post("/scan", { input: v, min: minLen(), platform });
+    const s = await post("/scan", { input: v, min: minLen(), sort: sortPick(), platform });
     followScan(s);
   } catch (e) {
     scanning = false;
@@ -682,7 +688,7 @@ function followScan(s) {
   const running = s.status === "listing" || s.status === "running";
   if (running) {
     const r = s.report, tried = s.items.filter((i) => i.state !== "queued" && i.state !== "fetching" && i.state !== "judging").length;
-    status(s.status === "listing" ? (s.platform === "auto" ? `Looking for @${s.username} on TikTok and Instagram…` : s.platform === "instagram" ? "Finding their newest reels (Instagram takes up to a minute)…" : "Finding their newest videos…") : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
+    status(s.status === "listing" ? (s.platform === "auto" ? `Looking for @${s.username} on TikTok and Instagram…` : s.platform === "instagram" ? "Listing their last 50 reels (Instagram takes up to a minute)…" : "Listing their last 50 videos…") : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
     progress(Math.max(10, Math.min(95, 10 + (r.n / s.target) * 85)), 3);
     let misses = 0;
     const tick = async () => {
@@ -718,6 +724,7 @@ function renderScan(s) {
   const bits = [];
   if (s.username && s.name) bits.push("@" + s.username);
   if (s.platform === "tiktok" || s.platform === "instagram") bits.push(s.platform === "tiktok" ? "TikTok" : "Instagram");
+  if (s.sort === "top") bits.push(`most viewed of the last ${s.found || 50}`);
   if (s.min) bits.push(s.min >= 60 ? "videos over a minute" : `videos ${s.min}s or longer`);
   bits.push(`scanned ${new Date(s.created).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`);
   if (s.profile_url) {
@@ -757,7 +764,7 @@ function renderScan(s) {
     head.textContent = running ? "Scanning…" : "Nothing to judge";
     head.className = "headline quiet" + (running ? " wait" : "");
     line.textContent = running
-      ? (s.status === "listing" ? "Finding their newest videos." : "Getting each video's audio, transcribing it, then asking Pangram. This takes a few minutes; you can leave and come back to this link.")
+      ? (s.status === "listing" ? "Listing their recent videos." : "Getting each video's audio, transcribing it, then asking Pangram. This takes a few minutes; you can leave and come back to this link.")
       : (s.halt || "None of these videos had enough speech to judge.");
   } else {
     const tone = r.avg_ai >= 0.5 ? "ai" : r.ai || r.mixed || r.avg_ai >= 0.15 ? "mixed" : "human";
@@ -811,7 +818,8 @@ function renderScan(s) {
     if (!done && it.note) verdict.title = it.note;
     const right = document.createElement("span"); right.className = "r-when";
     right.textContent = done ? `${pct(it.verdict.ai)} AI` : fmtDur(it.duration);
-    if (done && it.duration) right.title = fmtDur(it.duration);
+    const tip = [it.views != null && fmtViews(it.views), done && fmtDur(it.duration)].filter(Boolean).join(" · ");
+    if (tip) right.title = tip;
     a.append(dot, name, verdict, right);
     li.append(a);
     ul.append(li);
