@@ -108,7 +108,7 @@ async function judge(text) {
     if (e.code === "no_key" || e.code === "no_credits") {
       setStep("judge", "skip");
       $("nokey").hidden = false;
-      status(e.code === "no_credits" ? "The Pangram account is out of credits, so check it on pangram.com instead." : "");
+      status("");
     } else if (e.code === "too_short") {
       setStep("judge", "skip");
       status(e.message, true);
