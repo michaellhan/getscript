@@ -1,37 +1,67 @@
 // Script check: link (or file) -> transcript -> Pangram verdict, via /scriptcheck/api (a Cloudflare Worker).
 const API = "/scriptcheck/api";
 const $ = (id) => document.getElementById(id);
-const form = $("form"), link = $("link"), go = $("go"), file = $("file"), drop = $("drop");
-let current = null; // { text, meta }
+const form = $("form"), link = $("link"), go = $("go"), file = $("file"), drop = $("drop"), bar = $("bar");
+let current = null;   // { text, words, meta }
+let shareUrl = null;  // set for link checks, so the result can be shared
+let stepTimer = 0;
 
-function setStep(name, state) {
-  const li = document.querySelector(`[data-step="${name}"]`);
-  if (li) li.className = state || "";
-}
-function resetSteps() {
-  $("steps").hidden = false;
-  for (const li of $("steps").children) li.className = "";
-}
+/* ---------- small helpers ---------- */
+
 function status(msg, err = false) {
   $("status").textContent = msg || "";
   $("status").className = "status" + (err ? " err" : "");
 }
+
+// Ease the hairline toward `to` percent over `secs` seconds (the server gives no real progress).
+function progress(to, secs) {
+  bar.style.transition = secs ? `width ${secs}s cubic-bezier(0.12, 0.7, 0.3, 1)` : "none";
+  bar.style.width = to + "%";
+}
+
 function busy(on) {
+  document.body.classList.toggle("busy", on);
   go.disabled = on; link.disabled = on;
   go.textContent = on ? "Checking…" : "Check";
+  if (on) {
+    progress(0, 0);
+    void bar.offsetWidth; // restart from zero
+  } else {
+    clearTimeout(stepTimer);
+    progress(100, 0.25);
+    setTimeout(() => { if (!document.body.classList.contains("busy")) progress(0, 0); }, 450);
+  }
 }
 
 async function post(path, body, isFile = false) {
-  const res = await fetch(API + path, {
-    method: "POST",
-    headers: isFile ? { "Content-Type": "application/octet-stream" } : { "Content-Type": "application/json" },
-    body: isFile ? body : JSON.stringify(body),
-  });
+  let res;
+  try {
+    res = await fetch(API + path, {
+      method: "POST",
+      headers: { "Content-Type": isFile ? "application/octet-stream" : "application/json" },
+      body: isFile ? body : JSON.stringify(body),
+    });
+  } catch {
+    const e = new Error("Couldn't reach the server. Check your connection and try again.");
+    e.code = "network"; throw e;
+  }
   let data;
   try { data = await res.json(); } catch { data = { error: "network", message: `The server answered ${res.status}. Try again.` }; }
-  if (!res.ok) { const e = new Error(data.message || "Something went wrong."); e.code = data.error; throw e; }
+  if (!res.ok) { const e = new Error(data.message || "Something went wrong. Try again."); e.code = data.error; throw e; }
   return data;
 }
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
+function flash(btn, text, back) {
+  btn.textContent = text;
+  setTimeout(() => (btn.textContent = back), 1600);
+}
+
+const pct = (x) => `${Math.round((x || 0) * 100)}%`;
+const wordCount = (s) => (s.trim().match(/\S+/g) || []).length;
 
 function fmtDur(s) {
   if (!s) return "";
@@ -39,102 +69,142 @@ function fmtDur(s) {
   return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`;
 }
 
+/* ---------- rendering ---------- */
+
+function clearResult() {
+  for (const id of ["verdict", "nokey", "note", "key", "checkCaption"]) $(id).hidden = true;
+  $("script").hidden = false;
+}
+
+function note(head, text) {
+  $("noteHead").textContent = head;
+  $("noteText").textContent = text;
+  $("note").hidden = false;
+}
+
+function setMeta(t, label) {
+  const m = t.meta || {};
+  const box = $("meta");
+  box.textContent = "";
+  const bits = [];
+  if (label) bits.push(label);
+  else if (m.uploader) {
+    const who = m.platform === "tiktok" ? "@" + m.uploader : m.uploader;
+    if (m.url) {
+      const a = document.createElement("a");
+      a.href = m.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = who;
+      bits.push(a);
+    } else bits.push(who);
+  }
+  const d = label ? "" : fmtDur(m.duration || t.duration);
+  if (d) bits.push(d);
+  bits.push(`${t.words} words`);
+  bits.forEach((b, i) => { if (i) box.append(" · "); box.append(b); });
+}
+
 function showScript(t) {
   current = t;
   $("result").hidden = false;
-  $("verdict").hidden = true; $("nokey").hidden = true; $("key").hidden = true;
-  const m = t.meta || {};
-  const bits = [];
-  if (m.uploader) bits.push(m.platform === "tiktok" ? "@" + m.uploader : m.uploader);
-  const d = fmtDur(m.duration || t.duration);
-  if (d) bits.push(d);
-  bits.push(`${t.words} words`);
-  $("meta").textContent = bits.join(" · ");
-  $("text").textContent = t.text || "No speech found. It may be music only.";
-  $("text").className = "text" + (t.text ? "" : " empty");
-  const cap = (m.caption || "").trim();
-  $("captionBox").hidden = cap.split(/\s+/).length < 15;
-  $("caption").textContent = cap;
+  clearResult();
+  $("script-h").textContent = "Transcript";
+  if (!t.text) {
+    $("script").hidden = true;
+    note("No speech found", "There are no spoken words in this one to check. It may be music only.");
+    return;
+  }
+  setMeta(t);
+  $("text").textContent = t.text;
+  const cap = (t.meta?.caption || "").trim();
+  $("checkCaption").hidden = wordCount(cap) < 15;
 }
-
-function pct(x) { return `${Math.round((x || 0) * 100)}%`; }
 
 function showVerdict(v) {
   $("verdict").hidden = false;
   const short = (v.prediction_short || "").toLowerCase();
+  const tone = short === "ai" ? "ai" : short === "human" ? "human" : short === "mixed" ? "mixed" : "";
   $("headline").textContent = v.headline || v.prediction_short || "Result";
-  $("headline").className = "headline" + (short === "ai" ? " ai" : short === "human" ? " human" : "");
-  $("prediction").textContent = (v.prediction || "") + (v.truncated ? " (Only the first 1,500 words were checked.)" : "");
-  requestAnimationFrame(() => {
-    $("mAi").style.width = pct(v.fraction_ai);
-    $("mAs").style.width = pct(v.fraction_ai_assisted);
-    $("mHu").style.width = pct(v.fraction_human);
-  });
-  $("pAi").textContent = pct(v.fraction_ai);
-  $("pAs").textContent = pct(v.fraction_ai_assisted);
-  $("pHu").textContent = pct(v.fraction_human);
-  if (v.dashboard_link) { $("report").href = v.dashboard_link; $("report").hidden = false; } else $("report").hidden = true;
+  $("headline").className = "headline " + tone;
+  $("prediction").textContent = (v.prediction || "") + (v.truncated ? " Only the first 1,500 words were checked." : "");
 
-  // Highlight AI / assisted windows. Offsets refer to Pangram's (possibly normalised) copy of the text.
+  const [ai, as, hu] = [v.fraction_ai, v.fraction_ai_assisted, v.fraction_human];
+  for (const id of ["mAi", "mAs", "mHu"]) $(id).style.width = "0";
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    $("mAi").style.width = pct(ai); $("mAs").style.width = pct(as); $("mHu").style.width = pct(hu);
+  }));
+  $("pAi").textContent = pct(ai); $("pAs").textContent = pct(as); $("pHu").textContent = pct(hu);
+  $("meter").setAttribute("aria-label", `AI ${pct(ai)}, AI-assisted ${pct(as)}, human ${pct(hu)}`);
+
+  if (v.dashboard_link) { $("report").href = v.dashboard_link; $("report").hidden = false; } else $("report").hidden = true;
+  $("shareBtn").hidden = !shareUrl;
+
+  // Mark the AI / AI-assisted passages. Offsets index into Pangram's copy of the text.
   const src = v.text || current?.text || "";
-  const wins = (v.windows || []).filter((w) => w.label !== "Human Written" && w.end > w.start)
-    .sort((a, b) => a.start - b.start);
+  const all = v.windows || [];
+  const wins = all.filter((w) => w.label !== "Human Written" && w.end > w.start).sort((a, b) => a.start - b.start);
   const box = $("text");
   box.textContent = "";
   let at = 0;
+  const kinds = new Set();
   for (const w of wins) {
     if (w.start < at) continue;
     box.append(src.slice(at, w.start));
     const mk = document.createElement("mark");
-    mk.className = /assist/i.test(w.label) ? "assisted" : "ai";
+    const kind = /assist/i.test(w.label) ? "assisted" : "ai";
+    kinds.add(kind);
+    mk.className = kind;
     mk.title = `${w.label}${w.confidence ? `, ${w.confidence.toLowerCase()} confidence` : ""}`;
     mk.textContent = src.slice(w.start, w.end);
     box.append(mk);
     at = w.end;
   }
   box.append(src.slice(at));
-  $("key").hidden = wins.length === 0 || wins.length === (v.windows || []).length && wins.length === 1;
+
+  // A key only helps when some of the text is marked and some isn't.
+  const key = $("key");
+  key.textContent = "";
+  if (kinds.size && !(wins.length === 1 && all.length === 1)) {
+    key.append("Marked as ");
+    [...kinds].forEach((k, i) => {
+      if (i) key.append(" and ");
+      const m = document.createElement("mark");
+      m.className = k; m.textContent = k === "ai" ? "AI-generated" : "AI-assisted";
+      key.append(m);
+    });
+    key.append(" by Pangram.");
+    key.hidden = false;
+  }
 }
 
+/* ---------- the flow ---------- */
+
 async function judge(text) {
-  setStep("judge", "on");
   status("Asking Pangram…");
+  progress(96, 12);
   try {
     const v = await post("/check", { text });
-    setStep("judge", "done");
     showVerdict(v);
-    status(v.cached ? "Done (checked before, so this is the saved result)." : "Done.");
+    status("");
   } catch (e) {
-    if (e.code === "no_key" || e.code === "no_credits") {
-      setStep("judge", "skip");
-      $("nokey").hidden = false;
-      status("");
-    } else if (e.code === "too_short") {
-      setStep("judge", "skip");
-      status(e.message, true);
-    } else {
-      setStep("judge", "");
-      status(e.message, true);
-    }
+    status("");
+    if (e.code === "no_key" || e.code === "no_credits") { $("nokey").hidden = false; $("checkCaption").hidden = true; }
+    else if (e.code === "too_short") note("Too short to judge", e.message);
+    else note("Couldn't get a verdict", e.message);
   }
 }
 
 async function run(getTranscript) {
-  busy(true); resetSteps(); status("");
+  busy(true);
+  status("Getting the audio…");
   $("result").hidden = true;
-  setStep("fetch", "on");
-  // The server does fetch + transcribe in one call; move the indicator along on a timer.
-  const t1 = setTimeout(() => { setStep("fetch", "done"); setStep("listen", "on"); status("Transcribing…"); }, 6000);
-  status("Getting the audio (the first check after a quiet spell takes a few extra seconds)…");
+  progress(78, 40);
+  stepTimer = setTimeout(() => status("Transcribing…"), 7000);
   try {
     const t = await getTranscript();
-    clearTimeout(t1);
-    setStep("fetch", "done"); setStep("listen", "done");
+    clearTimeout(stepTimer);
     showScript(t);
-    if (t.text) await judge(t.text); else { setStep("judge", "skip"); status(""); }
+    if (t.text) await judge(t.text); else status("");
   } catch (e) {
-    clearTimeout(t1);
-    for (const li of $("steps").children) if (li.className === "on") li.className = "";
+    clearTimeout(stepTimer);
     status(e.message, true);
   } finally {
     busy(false);
@@ -143,66 +213,98 @@ async function run(getTranscript) {
 
 function checkLink(u) {
   u = (u || "").trim();
-  if (!u) return;
-  if (!/^https?:\/\//.test(u)) u = "https://" + u;
+  if (!u) { link.focus(); status("Paste a link to an Instagram reel or TikTok first.", true); return; }
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
   link.value = u;
-  const share = new URL(location.href);
-  share.searchParams.set("u", u);
-  history.replaceState(null, "", share);
+  syncPaste();
+  const url = new URL(location.href);
+  url.search = "";
+  url.searchParams.set("u", u);
+  history.replaceState(null, "", url);
+  shareUrl = url.href;
   run(() => post("/transcribe", { url: u }));
 }
 
 function checkFile(f) {
   if (!f) return;
-  if (f.size > 100 * 1024 * 1024) { status("That file is over 100 MB.", true); return; }
+  if (f.size > 100 * 1024 * 1024) { status("That file is over 100 MB. Try a shorter clip.", true); return; }
   history.replaceState(null, "", location.pathname);
-  run(() => post("/upload", f, true).then((t) => ({ ...t, meta: { ...t.meta, uploader: f.name } })));
+  shareUrl = null;
+  link.value = "";
+  syncPaste();
+  run(() => post("/upload", f, true).then((t) => ({ ...t, meta: { ...t.meta, uploader: f.name, url: null } })));
 }
 
-form.addEventListener("submit", (e) => { e.preventDefault(); checkLink(link.value); });
-file.addEventListener("change", () => checkFile(file.files[0]));
+/* ---------- wiring ---------- */
 
-for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("drag"); });
-for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("drag"); });
-drop.addEventListener("drop", (e) => {
+form.addEventListener("submit", (e) => { e.preventDefault(); checkLink(link.value); });
+file.addEventListener("change", () => { checkFile(file.files[0]); file.value = ""; });
+
+// Pasting a reel link into the empty box starts the check straight away.
+const looksLikePost = (s) => /^(https?:\/\/)?([\w-]+\.)*(instagram\.com|tiktok\.com)\//i.test(s.trim());
+link.addEventListener("paste", (e) => {
+  const t = (e.clipboardData?.getData("text") || "").trim();
+  if (!link.value.trim() && looksLikePost(t)) { e.preventDefault(); checkLink(t); }
+});
+
+// Drag a video (or a link) anywhere onto the page.
+let dragDepth = 0;
+document.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; drop.classList.add("drag"); });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; drop.classList.remove("drag"); } });
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dragDepth = 0; drop.classList.remove("drag");
+  if (document.body.classList.contains("busy")) return;
   const f = e.dataTransfer.files?.[0];
   if (f) return checkFile(f);
   const txt = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
   if (txt) checkLink(txt);
 });
 
-if (navigator.clipboard?.readText) {
-  $("pasteBtn").hidden = false;
-  $("pasteBtn").addEventListener("click", async () => {
-    try {
-      const t = (await navigator.clipboard.readText()).trim();
-      if (t) checkLink(t);
-    } catch { link.focus(); }
-  });
-}
+// A Paste button inside the empty field, where the browser allows reading the clipboard.
+const canPaste = !!navigator.clipboard?.readText;
+function syncPaste() { $("pasteBtn").hidden = !canPaste || !!link.value.trim(); }
+link.addEventListener("input", () => { syncPaste(); if ($("status").classList.contains("err")) status(""); });
+$("pasteBtn").addEventListener("click", async () => {
+  try {
+    const t = (await navigator.clipboard.readText()).trim();
+    if (t) checkLink(t); else link.focus();
+  } catch { link.focus(); }
+});
+syncPaste();
 
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
-}
 $("copyBtn").addEventListener("click", async () => {
   if (!current?.text) return;
-  $("copyBtn").textContent = (await copy(current.text)) ? "Copied" : "Copy failed";
-  setTimeout(() => ($("copyBtn").textContent = "Copy"), 1500);
+  flash($("copyBtn"), (await copy(current.text)) ? "Copied" : "Couldn't copy", "Copy");
 });
+
+$("shareBtn").addEventListener("click", async () => {
+  if (!shareUrl) return;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: "Script check", url: shareUrl }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  flash($("shareBtn"), (await copy(shareUrl)) ? "Link copied" : "Couldn't copy", "Share this check");
+});
+
 $("openPangram").addEventListener("click", async () => {
-  if (current?.text) await copy(current.text);
+  const ok = current?.text ? await copy(current.text) : false;
   window.open("https://www.pangram.com/dashboard", "_blank", "noopener");
-  status("The script is on your clipboard. Paste it into Pangram's box.");
+  $("openPangram").textContent = ok ? "Script copied. Paste it into Pangram" : "Copy the transcript below, then paste it into Pangram";
 });
-$("checkCaption").addEventListener("click", () => {
-  const cap = $("caption").textContent;
+
+$("checkCaption").addEventListener("click", async () => {
+  const cap = (current?.meta?.caption || "").trim();
   if (!cap) return;
-  current = { ...current, text: cap, words: cap.split(/\s+/).length };
-  $("text").textContent = cap; $("text").className = "text";
-  $("meta").textContent = `Caption · ${current.words} words`;
-  $("captionBox").open = false;
-  resetSteps(); setStep("fetch", "skip"); setStep("listen", "skip");
-  judge(cap);
+  current = { ...current, text: cap, words: wordCount(cap) };
+  clearResult();
+  $("script-h").textContent = "Caption";
+  setMeta(current, "Post caption");
+  $("text").textContent = cap;
+  busy(true);
+  progress(60, 0.4);
+  await judge(cap);
+  busy(false);
 });
 
 const shared = new URLSearchParams(location.search).get("u");
