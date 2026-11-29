@@ -13,61 +13,6 @@
    "avg_ai": 0.0
   },
   {
-   "key": "instagram/1697296",
-   "platform": "instagram",
-   "name": "Gary Vay-Ner-Chuk",
-   "username": "garyvee",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/567589687",
-   "platform": "instagram",
-   "name": "Codie Sanchez",
-   "username": "codiesanchez",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/30779928",
-   "platform": "instagram",
-   "name": "Ali Abdaal",
-   "username": "aliabdaal",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/39381231107",
-   "platform": "instagram",
-   "name": "Humphrey Yang",
-   "username": "humphreytalks",
-   "reels": 3,
-   "ai": 1,
-   "mixed": 0,
-   "human": 2,
-   "avg_ai": 0.3333
-  },
-  {
-   "key": "instagram/4293712500",
-   "platform": "instagram",
-   "name": "Andrew Huberman, Ph.D.",
-   "username": "hubermanlab",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
    "key": "instagram/2278169415",
    "platform": "instagram",
    "name": "MrBeast",
@@ -79,114 +24,37 @@
    "avg_ai": 0.0
   },
   {
-   "key": "instagram/2931806566",
+   "key": "instagram/72545614927",
    "platform": "instagram",
-   "name": "Daily Stoic",
-   "username": "dailystoic",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/1831619299",
-   "platform": "instagram",
-   "name": "Morning Brew",
-   "username": "morningbrew",
-   "reels": 3,
-   "ai": 0,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/271036387",
-   "platform": "instagram",
-   "name": "Entrepreneur",
-   "username": "entrepreneur",
-   "reels": 2,
-   "ai": 0,
-   "mixed": 0,
-   "human": 2,
-   "avg_ai": 0.0
-  },
-  {
-   "key": "tiktok/7664638705177150477",
-   "platform": "tiktok",
-   "name": null,
-   "username": "nasa",
-   "reels": 2,
-   "ai": 1,
-   "mixed": 0,
-   "human": 1,
-   "avg_ai": 0.3878
-  },
-  {
-   "key": "tiktok/7552628023179904022",
-   "platform": "tiktok",
-   "name": "History Unfold \u272a",
-   "username": "_historix1",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9869
-  },
-  {
-   "key": "tiktok/7514996359221527574",
-   "platform": "tiktok",
    "name": "Stickman Time Machine",
    "username": "stickman.timemachine",
-   "reels": 10,
-   "ai": 10,
+   "reels": 8,
+   "ai": 8,
    "mixed": 0,
    "human": 0,
-   "avg_ai": 0.9751
+   "avg_ai": 0.971
   },
   {
-   "key": "tiktok/7317541581254116394",
-   "platform": "tiktok",
-   "name": null,
-   "username": "conmujfnv27",
-   "reels": 10,
-   "ai": 10,
+   "key": "instagram/34768837751",
+   "platform": "instagram",
+   "name": "Echoes Of History",
+   "username": "echoes_of_history5",
+   "reels": 4,
+   "ai": 4,
    "mixed": 0,
    "human": 0,
    "avg_ai": 1
   },
   {
-   "key": "tiktok/7574112634572669959",
-   "platform": "tiktok",
-   "name": "\ud83c\udf19Luna Graves |Creepy Facts\ud83d\udd78\ufe0f",
+   "key": "instagram/41502786051",
+   "platform": "instagram",
+   "name": "Luna Graves | Creepy Facts",
    "username": "lunagraves.creepy",
-   "reels": 10,
-   "ai": 10,
+   "reels": 7,
+   "ai": 5,
    "mixed": 0,
-   "human": 0,
-   "avg_ai": 1
-  },
-  {
-   "key": "tiktok/7334400919796810795",
-   "platform": "tiktok",
-   "name": "AYM.Shorts",
-   "username": "aymshorts",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9929
-  },
-  {
-   "key": "tiktok/7301325112706630689",
-   "platform": "tiktok",
-   "name": null,
-   "username": "humandisc",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9974
+   "human": 2,
+   "avg_ai": 0.7143
   },
   {
    "key": "tiktok/7601295882119218199",
@@ -211,39 +79,6 @@
    "avg_ai": 0.9992
   },
   {
-   "key": "tiktok/7686962626718336022",
-   "platform": "tiktok",
-   "name": "Full Reddit Story",
-   "username": "fullredditstories.707",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.839
-  },
-  {
-   "key": "tiktok/7696608968352908310",
-   "platform": "tiktok",
-   "name": "90s Nostalgic",
-   "username": "village.tales.ai1",
-   "reels": 10,
-   "ai": 9,
-   "mixed": 0,
-   "human": 1,
-   "avg_ai": 0.8421
-  },
-  {
-   "key": "tiktok/7664271421943120918",
-   "platform": "tiktok",
-   "name": "Heartstories",
-   "username": "heartstories14",
-   "reels": 9,
-   "ai": 7,
-   "mixed": 0,
-   "human": 2,
-   "avg_ai": 0.5421
-  },
-  {
    "key": "tiktok/7356113632629064750",
    "platform": "tiktok",
    "name": "Bella Moreno",
@@ -255,15 +90,26 @@
    "avg_ai": 0.7
   },
   {
-   "key": "tiktok/7416863827189433377",
+   "key": "tiktok/112538014098092032",
    "platform": "tiktok",
-   "name": "Suspicious Caesar",
-   "username": "suspiciouscaesar1",
-   "reels": 10,
-   "ai": 4,
+   "name": "Hank Green",
+   "username": "hankgreen1",
+   "reels": 18,
+   "ai": 0,
    "mixed": 0,
-   "human": 6,
-   "avg_ai": 0.0971
+   "human": 18,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "tiktok/17309235",
+   "platform": "tiktok",
+   "name": "GaryVee",
+   "username": "garyvee",
+   "reels": 10,
+   "ai": 0,
+   "mixed": 0,
+   "human": 10,
+   "avg_ai": 0.0
   }
  ]
 }

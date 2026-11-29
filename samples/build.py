@@ -10,15 +10,17 @@ API = "https://www.michael-han.com/scriptcheck/api"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, "..", "site", "samples.json")
 # Accounts checked before this batch that belong in the strip too (platform/account id).
-EXTRA = ["tiktok/7664638705177150477"]  # NASA on TikTok
+EXTRA = []
+# Of run.py's accounts, the ones that stay in the strip (it's kept to ~10: flagged ones half Instagram,
+# half TikTok, plus a few human ones on each).
+KEEP = ["hormozi", "mrbeast"]
 # Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl.
 SCANNED = [
-    # all or nearly all AI, across genres
-    "tiktok:_historix1", "tiktok:stickman.timemachine", "tiktok:conmujfnv27", "tiktok:lunagraves.creepy",
-    "tiktok:aymshorts", "tiktok:humandisc", "tiktok:smartmoneysketches", "tiktok:redditstorix0",
-    "tiktok:fullredditstories.707", "tiktok:village.tales.ai1", "tiktok:heartstories14", "tiktok:thrubellaseyes",
-    # partly AI
-    "tiktok:suspiciouscaesar1",
+    # all or mostly AI: 3 Instagram, 3 TikTok
+    "instagram:stickman.timemachine", "instagram:echoes_of_history5", "instagram:lunagraves.creepy",
+    "tiktok:smartmoneysketches", "tiktok:redditstorix0", "tiktok:thrubellaseyes",
+    # human, on TikTok
+    "tiktok:hankgreen1", "tiktok:garyvee",
 ]
 
 
@@ -33,7 +35,7 @@ def main():
     first = {}
     for line in open(os.path.join(HERE, "results.jsonl")):
         r = json.loads(line)
-        if r.get("id") and r["handle"] in ACCOUNTS and r["handle"] not in first:
+        if r.get("id") and r["handle"] in ACCOUNTS and r["handle"] in KEEP and r["handle"] not in first:
             first[r["handle"]] = r["id"]
     keys = []
     for handle, rid in first.items():
