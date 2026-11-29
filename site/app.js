@@ -628,15 +628,15 @@ function isScanInput(v) {
 function submit(v) {
   v = (v || "").trim();
   if (v && isScanInput(v)) return startScan(v);
-  if (scanMode && !v) { link.focus(); status("Type a TikTok @handle, or paste a profile link.", true); return; }
+  if (scanMode && !v) { link.focus(); status("Type an @handle, or paste a profile link.", true); return; }
   checkLink(v);
 }
 
 function setScanMode(on) {
   scanMode = on;
   $("scanOpts").hidden = !on;
-  link.placeholder = on ? "TikTok @handle or profile link" : "Paste a reel or TikTok link";
-  link.setAttribute("aria-label", on ? "TikTok handle or profile link" : "Reel or TikTok link");
+  link.placeholder = on ? "@handle or profile link" : "Paste a reel or TikTok link";
+  link.setAttribute("aria-label", on ? "Account handle or profile link" : "Reel or TikTok link");
   go.textContent = on ? "Scan" : "Check";
   if ($("status").classList.contains("err")) status("");
 }
@@ -644,6 +644,7 @@ $("scanMode").addEventListener("click", () => { setScanMode(true); link.focus();
 $("singleMode").addEventListener("click", () => { setScanMode(false); link.focus(); });
 
 const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
+const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "tiktok";
 const SCAN_STATE = { queued: "Waiting", fetching: "Getting the audio…", judging: "Asking Pangram…" };
 let scanPoll = 0;
 
@@ -658,7 +659,7 @@ async function startScan(v) {
   status("Starting the scan…");
   progress(8, 4);
   try {
-    const s = await post("/scan", { input: v, min: minLen() });
+    const s = await post("/scan", { input: v, min: minLen(), platform: platformPick() });
     followScan(s);
   } catch (e) {
     scanning = false;
@@ -688,7 +689,7 @@ function followScan(s) {
   const running = s.status === "listing" || s.status === "running";
   if (running) {
     const r = s.report, tried = s.items.filter((i) => i.state !== "queued" && i.state !== "fetching" && i.state !== "judging").length;
-    status(s.status === "listing" ? "Finding their newest videos…" : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
+    status(s.status === "listing" ? (s.platform === "instagram" ? "Finding their newest reels (Instagram takes up to a minute)…" : "Finding their newest videos…") : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
     progress(Math.max(10, Math.min(95, 10 + (r.n / s.target) * 85)), 3);
     let misses = 0;
     const tick = async () => {

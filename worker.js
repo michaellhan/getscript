@@ -64,7 +64,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/scriptcheck\/api/, "");
     if (request.method === "GET" && path === "/health") {
-      return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY) });
+      return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY), instagram: Boolean(env.APIFY_TOKEN) });
     }
     if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
     if (request.method === "GET" && path.startsWith("/account/")) return getAccount(env, path.slice(9));
@@ -594,7 +594,7 @@ async function getResult(env, id) {
 // Durable Object driven by its alarm, so it finishes even if the visitor leaves. Transcripts and
 // verdicts go through the same caches as single checks, so videos checked before cost nothing.
 // Scan ids are readable and per day: tiktok-<user>-<min seconds>-<yyyymmdd>, or links-<hash> for a
-// pasted list of links (Instagram, whose profiles can't be listed without a login).
+// pasted list of links. Instagram profiles are listed through Apify (listInstagram), TikTok's by yt-dlp.
 const SCAN_TARGET = 10;       // verdicts wanted
 const SCAN_MAX_TRIES = 16;    // videos tried at most (some have no speech, or are too long)
 const SCAN_PARALLEL = 2;
@@ -626,10 +626,10 @@ async function startScan(request, env, ip) {
     let who = profileOf(input);
     if (!who) {
       const h = input.replace(/^@/, "");
-      if (!/^[\w.]{1,30}$/.test(h)) return oops(400, "bad_handle", "Type a TikTok @handle, or paste a profile link.");
+      if (!/^[\w.]{1,30}$/.test(h)) return oops(400, "bad_handle", "Type an @handle, or paste a profile link.");
       who = { platform: body.platform === "instagram" ? "instagram" : "tiktok", username: h.toLowerCase() };
     }
-    if (who.platform === "instagram")
+    if (who.platform === "instagram" && !env.APIFY_TOKEN)
       return oops(422, "ig_profiles", "Instagram won't list an account's reels without a login. Paste several of their reel links into the box instead, and they'll be checked together.");
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     init = { id: `${who.platform}-${who.username}-${min}-${day}`, ...who, min };
@@ -678,7 +678,8 @@ function scanView(s) {
   };
 }
 
-async function listProfile(env, platform, username) {
+async function listProfile(env, platform, username, admin) {
+  if (platform === "instagram") return listInstagram(env, username, admin);
   const fetcher = getContainer(env.FETCHER);
   await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
   const res = await fetcher.fetch(new Request("http://fetcher/list", {
@@ -693,6 +694,50 @@ async function listProfile(env, platform, username) {
   // No JSON error means the container itself didn't answer properly (often mid-update after a deploy).
   if (!res.ok) throw Object.assign(fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos just now. Try again in a minute."), { detail: `${res.status} ${raw.slice(0, 200)}` });
   return body.posts || [];
+}
+
+// Instagram won't list a profile's reels without a login, so this asks Apify's Instagram Reel Scraper
+// (apify~instagram-reel-scraper, pay per reel: about $0.0026 each, so ~5 cents a scan). Capped per day
+// for everyone together (IG_LISTS_PER_DAY) and per run (maxTotalChargeUsd). Needs the APIFY_TOKEN secret.
+async function listInstagram(env, username, admin) {
+  if (!env.APIFY_TOKEN) throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead.");
+  const gate = await allow(env, admin ? ADMIN : "apify", "iglist", 100000, Number(env.IG_LISTS_PER_DAY || 40));
+  if (!gate.ok) throw fail(429, "daily_cap", "Instagram scans hit their daily limit. It resets at midnight UTC; TikTok scans still work.");
+  const limit = 20;
+  const res = await fetch(
+    `https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items?maxItems=${limit}&maxTotalChargeUsd=0.15`, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${env.APIFY_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ username: [username], resultsLimit: limit, skipPinnedPosts: true, skipTrialReels: true }),
+      signal: AbortSignal.timeout(290e3),
+    });
+  const raw = await res.text();
+  if (!res.ok) {
+    console.error("apify", res.status, raw.slice(0, 300));
+    const why = res.status === 401 ? "Apify rejected its token." : res.status === 402 ? "The Apify account is out of credit." : res.status === 408 ? "Instagram took too long to answer." : `Apify returned an error (${res.status}).`;
+    throw Object.assign(fail(502, "list_failed", `Couldn't list that Instagram account: ${why}`), { detail: `${res.status} ${raw.slice(0, 200)}` });
+  }
+  let items = [];
+  try { items = JSON.parse(raw); } catch {}
+  if (!Array.isArray(items)) items = [];
+  // Apify reports a missing or private account as an item with an error field and nothing else.
+  const real = items.filter((i) => i && i.shortCode && !i.error);
+  if (!real.length) {
+    const err = items.find((i) => i?.error);
+    throw Object.assign(fail(404, "no_account", err && /private/i.test(JSON.stringify(err))
+      ? `@${username}'s account is private.` : `Couldn't find reels from an Instagram account called @${username} (check the spelling).`),
+      { detail: JSON.stringify(err || items[0] || null).slice(0, 200) });
+  }
+  return real
+    .filter((i) => !i.type || i.type === "Video")
+    .map((i) => ({
+      id: i.shortCode,
+      url: `https://www.instagram.com/reel/${i.shortCode}/`,
+      duration: typeof i.videoDuration === "number" ? Math.round(i.videoDuration) : null,
+      timestamp: i.timestamp ? Math.floor(Date.parse(i.timestamp) / 1000) || null : null,
+      title: String(i.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
+      name: i.ownerFullName || null,
+    }));
 }
 
 // Errors that end the whole scan rather than just one video.
@@ -779,7 +824,8 @@ export class Scans extends DurableObject {
     };
     try {
       if (scan.status === "listing") {
-        const posts = await listProfile(this.env, scan.platform, scan.username);
+        const posts = await listProfile(this.env, scan.platform, scan.username, scan.admin);
+        if (!scan.name && posts[0]?.name && posts[0].name !== scan.username) scan.name = String(posts[0].name).slice(0, 100);
         const picks = posts
           .filter((p) => !scan.min || !p.duration || p.duration >= scan.min)
           .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));

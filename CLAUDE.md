@@ -13,8 +13,9 @@ never edit it there, it is overwritten on every deploy.
   (PostHog) and links home to `/`, both served by the website repo.
 - `worker.js`, `wrangler.jsonc` — Cloudflare Worker on the route `www.michael-han.com/scriptcheck/api/*`,
   with KV `RESULTS`, Durable Objects (Fetcher, Budget, Jobs, Accounts, Scans) and Workers AI.
-  Scans (`POST /scan`, page `?s=<id>`) list a TikTok account's newest videos through the container's
-  `/list` and check up to 10, averaging the verdicts overall and by length.
+  Scans (`POST /scan`, page `?s=<id>`) list an account's newest videos (TikTok: the container's `/list`;
+  Instagram: Apify's Instagram Reel Scraper, secret `APIFY_TOKEN`, ~5 cents a scan) and check up to 10,
+  averaging the verdicts overall and by length.
 - `container/` — yt-dlp + ffmpeg container the Worker calls to fetch audio.
 - `cli/` — `aicheck` (local Whisper + Pangram, uses `cli/.venv`) and `study.py` (the AI-script study).
 - `samples/` — `run.py` batch-checks sample accounts (owner token in `.admin_token`), `build.py`
@@ -30,6 +31,8 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
 - `api` uses `--containers-rollout=none` unless `container/` changed since the last deploy from this
   Mac (`.deployed-container`); a container change needs Docker running.
 - Secret `PANGRAM_API_KEY`: `npx wrangler secret put PANGRAM_API_KEY` in this folder.
+- Secret `APIFY_TOKEN` (Instagram scans): `npx wrangler secret put APIFY_TOKEN`. Without it, Instagram
+  handles are told to paste reel links instead.
 
 ## Local preview
 

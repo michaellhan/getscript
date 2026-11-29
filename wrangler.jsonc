@@ -43,6 +43,7 @@
     "CHECKS_PER_DAY": "150",   // everyone together, resets at midnight UTC (~$10-25/day worst case)
     "TRANSCRIBES_PER_HOUR": "30",
     "SCANS_PER_HOUR": "3",     // per IP; each scan checks up to 10 videos, counted in CHECKS_PER_DAY
+    "IG_LISTS_PER_DAY": "40",  // Instagram scans list reels through Apify (~5 cents each), everyone together
     "PANGRAM_MODEL": "pangram-4"
   },
   // Burst ceilings (the binding only supports 10 s or 60 s windows).
@@ -53,4 +54,6 @@
   "observability": { "enabled": true }
   // Secret: PANGRAM_API_KEY (set with `npx wrangler secret put PANGRAM_API_KEY` in this folder).
   // Until it is set, the page shows the transcript with a copy-and-open-Pangram button instead.
+  // Secret: APIFY_TOKEN (Apify API token) lets scans list Instagram accounts. Without it, Instagram
+  // handles get a "paste reel links instead" message.
 }

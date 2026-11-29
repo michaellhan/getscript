@@ -35,7 +35,11 @@
     </p>
 
     <div id="scanOpts" class="scan-opts" hidden>
-      <p>Checks their 10 newest videos and averages the verdicts. TikTok handles work; for Instagram, paste several reel links.</p>
+      <p>Checks their 10 newest videos and averages the verdicts. Type an @handle or paste a profile link.</p>
+      <div class="seg-pick" role="radiogroup" aria-label="Platform">
+        <label><input type="radio" name="platform" value="tiktok" checked><span>TikTok</span></label>
+        <label><input type="radio" name="platform" value="instagram"><span>Instagram</span></label>
+      </div>
       <div class="seg-pick" role="radiogroup" aria-label="Which videos">
         <label><input type="radio" name="minLen" value="0" checked><span>Any length</span></label>
         <label><input type="radio" name="minLen" value="30"><span>30s or longer</span></label>
