@@ -11,6 +11,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, "..", "site", "samples.json")
 # Accounts checked before this batch that belong in the strip too (platform/account id).
 EXTRA = ["tiktok/7664638705177150477"]  # NASA on TikTok
+# Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl.
+SCANNED = [
+    # all or nearly all AI, across genres
+    "tiktok:_historix1", "tiktok:stickman.timemachine", "tiktok:conmujfnv27", "tiktok:lunagraves.creepy",
+    "tiktok:aymshorts", "tiktok:humandisc", "tiktok:smartmoneysketches", "tiktok:redditstorix0",
+    "tiktok:fullredditstories.707", "tiktok:village.tales.ai1", "tiktok:heartstories14", "tiktok:thrubellaseyes",
+    # partly AI
+    "tiktok:suspiciouscaesar1",
+]
 
 
 def get(path):
@@ -34,6 +43,17 @@ def main():
         else:
             print("no account for", handle)
     keys += [(k, k) for k in EXTRA]
+    scans = {}
+    if os.path.exists(os.path.join(HERE, "scans.jsonl")):
+        for line in open(os.path.join(HERE, "scans.jsonl")):
+            r = json.loads(line)
+            if r.get("account"):
+                scans[f"{r['platform']}:{r['handle']}"] = r["account"]
+    for t in SCANNED:
+        if t in scans:
+            keys.append((t.split(":")[1], scans[t]))
+        else:
+            print("no scan for", t)
     accounts = []
     for handle, key in keys:
         a = get(f"/account/{key}")
