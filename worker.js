@@ -8,7 +8,9 @@
 //   GET  /scriptcheck/api/account/<platform>/<id> -> every checked reel by one account, with totals
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
-// hash (p:, so the same words never cost a second Pangram call), and saved checks (r:).
+// hash (p:, so the same words never cost a second Pangram call), saved checks (r:) and share links
+// resolved to their post (l:). A link to a post already judged answers with transcript and verdict
+// at once, without downloading or asking Pangram again.
 //
 // Links are downloaded by yt-dlp in a Cloudflare Container (Fetcher), turned into 16 kHz mono MP3,
 // then transcribed by Workers AI Whisper. Pangram is paid per word, so checks are rate-limited per
@@ -125,42 +127,91 @@ async function transcribeLink(request, env, ctx, ip) {
   const link = String(raw || "").trim().replace(/^http:/, "https:");
   if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel or TikTok link.");
 
-  const key = postKey(link);
+  const key = await resolveKey(env, link);
   if (key) {
     const hit = await env.RESULTS.get(`t:${key}`, "json");
-    if (hit) return json({ status: "done", ...hit, ref: key, cached: true });
+    if (hit) return json(await withVerdict(env, { status: "done", ...hit, ref: key, cached: true }));
   }
 
   const id = key ? key.replace("/", "-") : "u-" + (await sha256(link)).slice(0, 20);
   const stub = env.JOBS.get(env.JOBS.idFromName(id));
   let job = await (await stub.fetch("https://job/")).json();
-  if ((job.status === "working" && !isStale(job)) || job.status === "done") return answer(id, job, isAsync, stub);
+  if ((job.status === "working" && !isStale(job)) || job.status === "done") return answer(env, id, job, isAsync, stub);
 
   if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
   job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key }) })).json();
-  return answer(id, job, isAsync, stub);
+  return answer(env, id, job, isAsync, stub);
 }
 
 // The page asks with async:true and polls /job/<id>. Older copies of the page (browsers may keep one
 // for a few minutes after a deploy) expect the transcript in this response, so wait for it here.
-async function answer(id, job, isAsync, stub) {
+async function answer(env, id, job, isAsync, stub) {
   const started = Date.now();
   while (!isAsync && job.status === "working" && !isStale(job) && Date.now() - started < 110e3) {
     await new Promise((r) => setTimeout(r, 1500));
     job = await (await stub.fetch("https://job/")).json();
   }
-  const view = jobView(id, job);
+  const view = await withVerdict(env, jobView(id, job));
   if (!isAsync && view.status === "error") return oops(422, view.error, view.message);
   return json(view);
+}
+
+// Share links (vm.tiktok.com/…, tiktok.com/t/…, instagram.com/share/…) carry no post id, and every
+// share makes a new one. Follow the redirect to the real post so a reel shared twice still hits the
+// saved transcript; remember the answer forever (l:) so the redirect is only followed once.
+async function resolveKey(env, link) {
+  const direct = postKey(link);
+  if (direct) return direct;
+  const lk = `l:${(await sha256(link)).slice(0, 32)}`;
+  const known = await env.RESULTS.get(lk);
+  if (known) return known;
+  let url = link;
+  try {
+    for (let hop = 0; hop < 4; hop++) {
+      const r = await fetch(url, {
+        redirect: "manual",
+        headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" },
+        signal: AbortSignal.timeout(4000),
+      });
+      const next = r.headers.get("Location");
+      if (!next) break;
+      url = new URL(next, url).href;
+      const key = postKey(url);
+      if (key) { await env.RESULTS.put(lk, key); return key; }
+    }
+  } catch (e) { console.log("resolve", link, String(e)); }
+  return null;
+}
+
+// A post that was already judged answers with its verdict too, so the page shows it in one step
+// with no second request. Verdicts are found by the transcript's words (p:), the same way /check does.
+async function withVerdict(env, view) {
+  if (view.status !== "done" || !view.text || !view.ref) return view;
+  try {
+    const { text, hash } = await judgeable(view.text);
+    if (!text) return view;
+    const hit = await env.RESULTS.get(`p:${hash}`, "json");
+    if (hit) view.verdict = { ...hit, id: await saveCheck(env, view.ref, text, hash, hit), cached: true };
+  } catch (e) { console.error("withVerdict", e); }
+  return view;
+}
+
+// The words Pangram is (or would be) asked about, and their hash: the cache key for its verdict.
+async function judgeable(raw) {
+  let text = String(raw || "").replace(/\s+/g, " ").trim();
+  const words = text ? text.split(" ") : [];
+  let truncated = false;
+  if (words.length > MAX_WORDS) { text = words.slice(0, MAX_WORDS).join(" "); truncated = true; }
+  return { text: words.length < 15 ? "" : text, words: words.length, truncated, hash: await sha256(text) };
 }
 
 async function getJob(env, id) {
   if (!/^[a-z]+-[\w-]{3,80}$|^u-[0-9a-f]{20}$/.test(id)) return oops(404, "not_found", "No such job.");
   const job = await (await env.JOBS.get(env.JOBS.idFromName(id)).fetch("https://job/")).json();
   if (job.status === "none") return oops(404, "not_found", "That check isn't running any more. Start it again.");
-  return json(jobView(id, job));
+  return json(await withVerdict(env, jobView(id, job)));
 }
 
 const isStale = (job) => Date.now() - (job.updated || 0) > 4 * 60e3;
@@ -229,6 +280,7 @@ async function runTranscription(env, link, key, onStage) {
   const ref = key || (meta.platform && meta.id ? `${meta.platform}/${meta.id}` : null);
   if (ref) {
     await env.RESULTS.put(`t:${ref}`, JSON.stringify(out));
+    if (!key) await env.RESULTS.put(`l:${(await sha256(link)).slice(0, 32)}`, ref);
     if (meta.platform && meta.id && `${meta.platform}/${meta.id}` !== ref)
       await env.RESULTS.put(`t:${meta.platform}/${meta.id}`, JSON.stringify(out));
   }
@@ -309,13 +361,8 @@ async function sha256(s) {
 async function check(request, env, ctx, ip) {
   if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected yet.");
   const { text: raw, ref } = await request.json().catch(() => ({}));
-  let text = String(raw || "").replace(/\s+/g, " ").trim();
-  const words = text ? text.split(" ") : [];
-  if (words.length < 15) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
-  let truncated = false;
-  if (words.length > MAX_WORDS) { text = words.slice(0, MAX_WORDS).join(" "); truncated = true; }
-
-  const hash = await sha256(text);
+  const { text, hash, truncated } = await judgeable(raw);
+  if (!text) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
   const hit = await env.RESULTS.get(`p:${hash}`, "json");
   if (hit) return json({ ...hit, id: await saveCheck(env, ref, text, hash, hit), cached: true });
 

@@ -116,8 +116,8 @@ function setMeta(t, label) {
   box.textContent = "";
   const bits = [];
   if (label) bits.push(label);
-  else if (m.uploader) {
-    const who = m.platform === "tiktok" ? "@" + m.uploader : m.uploader;
+  else if (m.uploader || m.name) {
+    const who = creatorLabel(m);
     const key = accountKey(m);
     if (key) {
       const a = document.createElement("a");
@@ -214,19 +214,7 @@ async function judge(text) {
   status("Asking Pangram…");
   progress(96, 12);
   try {
-    const v = await post("/check", { text, ref: current?.ref || null });
-    if (v.id) {
-      const url = new URL(location.href);
-      url.search = "";
-      url.searchParams.set("r", v.id);
-      history.replaceState(null, "", url);
-      shareUrl = url.href;
-      remember(v.id, v, current);
-    }
-    showVerdict(v);
-    offerAccount(current?.meta);
-    clearPending();
-    status("");
+    showDone(await post("/check", { text, ref: current?.ref || null }));
   } catch (e) {
     status("");
     if (e.code === "no_key" || e.code === "no_credits") { $("nokey").hidden = false; $("checkCaption").hidden = true; }
@@ -236,6 +224,22 @@ async function judge(text) {
       $("retryVerdict").hidden = FINAL_ERRORS.has(e.code);
     }
   }
+}
+
+// A verdict in hand, from /check or saved with the post (a link checked before answers at once).
+function showDone(v) {
+  if (v.id) {
+    const url = new URL(location.href);
+    url.search = "";
+    url.searchParams.set("r", v.id);
+    history.replaceState(null, "", url);
+    shareUrl = url.href;
+    remember(v.id, v, current);
+  }
+  showVerdict(v);
+  offerAccount(current?.meta);
+  clearPending();
+  status("");
 }
 
 async function run(getTranscript) {
@@ -250,7 +254,8 @@ async function run(getTranscript) {
     if (t.text) savePending({ ref: t.ref || null, text: t.text, words: t.words, meta: t.meta || {} });
     else clearPending();
     showScript(t);
-    if (t.text) await judge(t.text); else status("");
+    if (t.verdict) showDone(t.verdict);
+    else if (t.text) await judge(t.text); else status("");
   } catch (e) {
     clearTimeout(stepTimer);
     if (FINAL_ERRORS.has(e.code)) clearPending();
@@ -419,7 +424,14 @@ function accountKey(m) {
   const handle = String(m?.handle || (platform === "tiktok" ? m?.uploader : "") || "");
   return /^(instagram|tiktok)$/.test(platform) && /^[\w.-]{1,64}$/.test(handle) ? `${platform}/${handle}` : null;
 }
-const displayName = (a) => a.platform === "tiktok" && a.username ? "@" + a.username : (a.name || (a.username ? "@" + a.username : "This account"));
+const displayName = (a) => a.name || (a.username ? "@" + a.username : "This account");
+// A check's creator: the display name when the fetcher sent one ("NASA"), else the @username.
+// TikToks checked before `name` existed carry only the @username, in uploader.
+function creatorLabel(m) {
+  if (m.name) return m.name;
+  if (m.platform === "tiktok") return "@" + (m.username || m.uploader);
+  return m.uploader || (m.username ? "@" + m.username : "");
+}
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 async function offerAccount(meta) {
@@ -469,7 +481,7 @@ function renderAccount(a) {
   const meta = $("acctMeta");
   meta.textContent = "";
   const bits = [];
-  if (a.username && a.name !== "@" + a.username) bits.push("@" + a.username);
+  if (a.username && a.name) bits.push("@" + a.username);
   bits.push(a.platform === "tiktok" ? "TikTok" : "Instagram");
   if (a.profile_url) {
     const l = document.createElement("a");
@@ -524,7 +536,7 @@ function loadRecent() {
 function titleFor(t) {
   const m = t?.meta || {};
   if (m.platform === "upload") return m.uploader || "Uploaded video";
-  if (m.uploader) return m.platform === "tiktok" ? "@" + m.uploader : m.uploader;
+  if (m.uploader || m.name) return creatorLabel(m);
   return "Pasted text";
 }
 function remember(id, v, t) {
