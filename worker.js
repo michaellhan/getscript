@@ -11,6 +11,7 @@
 //                                    TikTok/Instagram @handle or profile link, or several pasted reel links
 //   GET  /scriptcheck/api/scan/<id>              -> a scan's progress and report (what ?s=<id> opens)
 //   POST /scriptcheck/api/admin/usage (x-admin-token) -> paid Pangram calls and words per UTC day
+//   POST /scriptcheck/api/admin/list?platform=&u= (x-admin-token) -> an account's listing, as scans see it
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
 // hash (p:, so the same words never cost a second Pangram call), saved checks (r:) and share links
@@ -113,6 +114,11 @@ export default {
         if (!admin) return oops(403, "forbidden", "Owner only.");
         await getContainer(env.FETCHER).stop();
         return json({ ok: true });
+      }
+      if (path === "/admin/list") {
+        if (!admin) return oops(403, "forbidden", "Owner only.");
+        const q = new URL(request.url).searchParams;
+        return json({ posts: await listProfile(env, q.get("platform") || "tiktok", String(q.get("u") || ""), true) });
       }
       return oops(404, "not_found", "No such endpoint.");
     } catch (e) {
