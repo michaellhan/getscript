@@ -159,7 +159,7 @@ function showVerdict(v) {
   const tone = toneOf(v.prediction_short, v.headline);
   $("headline").textContent = v.headline || v.prediction_short || "Result";
   $("headline").className = "headline " + tone;
-  $("prediction").textContent = (v.prediction || "") + (v.truncated ? " Only the first 1,500 words were checked." : "");
+  $("prediction").textContent = (v.prediction || "") + (v.truncated ? ` Only the first ${(typeof v.truncated === "number" ? v.truncated : 1500).toLocaleString()} words were checked.` : "");
 
   const [ai, as, hu] = [v.fraction_ai, v.fraction_ai_assisted, v.fraction_human];
   for (const id of ["mAi", "mAs", "mHu"]) $(id).style.width = "0";

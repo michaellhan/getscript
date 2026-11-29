@@ -35,6 +35,14 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
 - Secret `APIFY_TOKEN` (Instagram scans): `npx wrangler secret put APIFY_TOKEN`. Without it, Instagram
   handles are told to paste reel links instead.
 
+## Pangram spend
+
+Pangram bills $0.05 per 100 words. `PANGRAM_WORDS_PER_DAY` (wrangler.jsonc, 20,000 words, about $10)
+is a hard daily cap for everyone, admin token and scans included; each check sends at most 600 words.
+A 10-video account scan costs about $1.50-3. On 2026-11-29 sample-hunting scans (`samples/scan.py`,
+~38 accounts, 127k words) used about $70 in one morning, before the cap existed: say the cost
+before running batches.
+
 ## Local preview
 
 `node scripts/serve.mjs` (launch config "scriptcheck", port 8655) serves `site/` at `/scriptcheck/` and

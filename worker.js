@@ -37,9 +37,12 @@ export class Budget extends DurableObject {
     const day = new Date(now).toISOString().slice(0, 10);
     // Paid Pangram calls and their words per UTC day, kept for good (a few bytes a day), so
     // michael-han.com/usage can show what Pangram costs. Admin batch runs count here too.
+    // Asked before every paid call: refuses once the day's words would pass `cap` (everyone, admin too).
     if (body.op === "pangram") {
       const [c = 0, w = 0] = [await this.ctx.storage.get(`pc:${day}`), await this.ctx.storage.get(`pw:${day}`)];
-      await this.ctx.storage.put({ [`pc:${day}`]: c + 1, [`pw:${day}`]: w + (Number(body.words) || 0) });
+      const words = Number(body.words) || 0;
+      if (body.cap && w + words > body.cap) return Response.json({ ok: false, why: "day" });
+      await this.ctx.storage.put({ [`pc:${day}`]: c + 1, [`pw:${day}`]: w + words });
       return Response.json({ ok: true });
     }
     if (body.op === "report") {
@@ -73,7 +76,7 @@ export class Budget extends DurableObject {
 const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const WHISPER_FALLBACK = "@cf/openai/whisper";
 const PANGRAM = "https://text.external-api.pangram.com";
-const MAX_WORDS = 1500;
+const MAX_WORDS = 600;  // words sent to Pangram per check (paid per word); longer scripts are cut
 
 const json = (body, status = 200, extra = {}) =>
   new Response(JSON.stringify(body), {
@@ -462,17 +465,18 @@ async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
       ? await allow(env, ip === ADMIN ? ADMIN : "scan", "check", 100000, Number(env.CHECKS_PER_DAY || 150))
       : await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
     if (!gate.ok) throw rateFail(gate);
+    // The hard money cap: Pangram words per UTC day for everyone together, admin and scans included.
+    const spend = await (await env.BUDGET.get(env.BUDGET.idFromName("global")).fetch("https://budget/", {
+      method: "POST",
+      body: JSON.stringify({ op: "pangram", words: text.split(" ").length, cap: Number(env.PANGRAM_WORDS_PER_DAY || 20000) }),
+    })).json();
+    if (!spend.ok) throw fail(429, "daily_cap", "The checker hit its daily limit. It resets at midnight UTC.");
     const sub = await fetch(`${PANGRAM}/task`, {
       method: "POST", headers,
       body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
     });
     if (!sub.ok) throw await pangramError(sub);
     ({ task_id } = await sub.json());
-    try {
-      await env.BUDGET.get(env.BUDGET.idFromName("global")).fetch("https://budget/", {
-        method: "POST", body: JSON.stringify({ op: "pangram", words: text.split(" ").length }),
-      });
-    } catch (e) { console.error("pangram usage count", e); }
     await env.RESULTS.put(`pt:${hash}`, task_id, { expirationTtl: 86400 });
   }
   const started = Date.now();
@@ -486,7 +490,7 @@ async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
       const out = {
         headline: r.headline, prediction: r.prediction, prediction_short: r.prediction_short,
         fraction_ai: r.fraction_ai, fraction_ai_assisted: r.fraction_ai_assisted, fraction_human: r.fraction_human,
-        text: r.text, version: r.version, dashboard_link: r.dashboard_link || null, truncated,
+        text: r.text, version: r.version, dashboard_link: r.dashboard_link || null, truncated: truncated ? MAX_WORDS : false,
         windows: (r.windows || []).map((w) => ({
           label: w.label, confidence: w.confidence, score: w.ai_assistance_score,
           start: w.start_index, end: w.end_index,

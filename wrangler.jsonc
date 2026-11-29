@@ -40,6 +40,7 @@
   "vars": {
     // Pangram costs $0.05 per 100 words, so checks are capped. Cached repeats don't count.
     "CHECKS_PER_HOUR": "10",   // per IP
+    "PANGRAM_WORDS_PER_DAY": "20000", // hard cap for everyone incl. admin and scans: ~$10/day at most
     "CHECKS_PER_DAY": "150",   // everyone together, resets at midnight UTC (~$10-25/day worst case)
     "TRANSCRIBES_PER_HOUR": "30",
     "SCANS_PER_HOUR": "3",     // per IP; each scan checks up to 10 videos, counted in CHECKS_PER_DAY
