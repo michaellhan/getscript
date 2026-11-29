@@ -636,11 +636,11 @@ for (const [id, on] of [["tabOne", false], ["tabAcct", true]]) {
 }
 
 const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
-const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "tiktok";
+const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "auto";
 const SCAN_STATE = { queued: "Waiting", fetching: "Getting the audio…", judging: "Asking Pangram…" };
 let scanPoll = 0;
 
-async function startScan(v) {
+async function startScan(v, platform = platformPick()) {
   if (!scanMode) setScanMode(true);
   link.value = v; syncPaste();
   $("resume").hidden = true;
@@ -651,7 +651,7 @@ async function startScan(v) {
   status("Starting the scan…");
   progress(8, 4);
   try {
-    const s = await post("/scan", { input: v, min: minLen(), platform: platformPick() });
+    const s = await post("/scan", { input: v, min: minLen(), platform });
     followScan(s);
   } catch (e) {
     scanning = false;
@@ -682,7 +682,7 @@ function followScan(s) {
   const running = s.status === "listing" || s.status === "running";
   if (running) {
     const r = s.report, tried = s.items.filter((i) => i.state !== "queued" && i.state !== "fetching" && i.state !== "judging").length;
-    status(s.status === "listing" ? (s.platform === "instagram" ? "Finding their newest reels (Instagram takes up to a minute)…" : "Finding their newest videos…") : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
+    status(s.status === "listing" ? (s.platform === "auto" ? `Looking for @${s.username} on TikTok and Instagram…` : s.platform === "instagram" ? "Finding their newest reels (Instagram takes up to a minute)…" : "Finding their newest videos…") : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
     progress(Math.max(10, Math.min(95, 10 + (r.n / s.target) * 85)), 3);
     let misses = 0;
     const tick = async () => {
@@ -717,7 +717,7 @@ function renderScan(s) {
   meta.textContent = "";
   const bits = [];
   if (s.username && s.name) bits.push("@" + s.username);
-  if (s.platform) bits.push(s.platform === "tiktok" ? "TikTok" : "Instagram");
+  if (s.platform === "tiktok" || s.platform === "instagram") bits.push(s.platform === "tiktok" ? "TikTok" : "Instagram");
   if (s.min) bits.push(s.min >= 60 ? "videos over a minute" : `videos ${s.min}s or longer`);
   bits.push(`scanned ${new Date(s.created).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`);
   if (s.profile_url) {
@@ -729,7 +729,28 @@ function renderScan(s) {
 
   const head = $("scanHeadline"), line = $("scanLine");
   $("scanBars").hidden = !r.n;
-  if (s.status === "error") {
+  const choose = $("scanChoose");
+  choose.hidden = s.status !== "choose";
+  choose.textContent = "";
+  if (s.status === "choose") {
+    head.textContent = `Which @${s.username}?`; head.className = "headline quiet";
+    line.textContent = `There's an @${s.username} on both TikTok and Instagram, and they may not be the same person. Pick the one you mean.`;
+    for (const c of s.choices || []) {
+      const b = document.createElement("button");
+      b.type = "button";
+      const t = document.createElement("b");
+      t.textContent = `${c.platform === "tiktok" ? "TikTok" : "Instagram"} · ${c.name || "@" + s.username}`;
+      const sub = document.createElement("span");
+      sub.textContent = c.latest ? `Latest: ${c.latest}` : `${c.count} recent videos`;
+      b.append(t, sub);
+      b.addEventListener("click", () => {
+        const radio = document.querySelector(`input[name="platform"][value="${c.platform}"]`);
+        if (radio) radio.checked = true;
+        startScan("@" + s.username, c.platform);
+      });
+      choose.append(b);
+    }
+  } else if (s.status === "error") {
     head.textContent = "Couldn't scan this account"; head.className = "headline quiet";
     line.textContent = s.message || "";
   } else if (!r.n) {

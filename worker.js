@@ -629,7 +629,7 @@ async function getResult(env, id) {
 const SCAN_TARGET = 10;       // verdicts wanted
 const SCAN_MAX_TRIES = 16;    // videos tried at most (some have no speech, or are too long)
 const SCAN_PARALLEL = 2;
-const SCAN_ID = /^(tiktok|instagram)-[\w.]{1,30}-\d{1,3}-\d{8}$|^links-[0-9a-f]{12}$/;
+const SCAN_ID = /^(tiktok|instagram|auto)-[\w.]{1,30}-\d{1,3}-\d{8}$|^links-[0-9a-f]{12}$/;
 
 function profileOf(raw) {
   const s = String(raw || "").trim();
@@ -658,7 +658,10 @@ async function startScan(request, env, ip) {
     if (!who) {
       const h = input.replace(/^@/, "");
       if (!/^[\w.]{1,30}$/.test(h)) return oops(400, "bad_handle", "Type an @handle, or paste a profile link.");
-      who = { platform: body.platform === "instagram" ? "instagram" : "tiktok", username: h.toLowerCase() };
+      // A bare handle doesn't say which platform: "auto" looks on both (resolveHandle), unless the
+      // visitor picked one. Without Apify, Instagram can't be listed, so auto means TikTok.
+      const pick = ["tiktok", "instagram"].includes(body.platform) ? body.platform : "auto";
+      who = { platform: pick === "auto" && !env.APIFY_TOKEN ? "tiktok" : pick, username: h.toLowerCase() };
     }
     if (who.platform === "instagram" && !env.APIFY_TOKEN)
       return oops(422, "ig_profiles", "Instagram won't list an account's reels without a login. Paste several of their reel links into the box instead, and they'll be checked together.");
@@ -703,7 +706,7 @@ function scanView(s) {
   const { admin, links, ...rest } = s;
   return {
     ...rest,
-    profile_url: profileUrl(s.platform, s.username),
+    profile_url: /^(tiktok|instagram)$/.test(s.platform || "") ? profileUrl(s.platform, s.username) : null,
     target: SCAN_TARGET,
     report: { ...summarize(done), lengths },
   };
@@ -732,6 +735,9 @@ async function listProfile(env, platform, username, admin) {
 // for everyone together (IG_LISTS_PER_DAY) and per run (maxTotalChargeUsd). Needs the APIFY_TOKEN secret.
 async function listInstagram(env, username, admin) {
   if (!env.APIFY_TOKEN) throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead.");
+  const cacheKey = `il:${username}`;
+  const cached = await env.RESULTS.get(cacheKey, "json");
+  if (cached) return cached;
   const gate = await allow(env, admin ? ADMIN : "apify", "iglist", 100000, Number(env.IG_LISTS_PER_DAY || 40));
   if (!gate.ok) throw fail(429, "daily_cap", "Instagram scans hit their daily limit. It resets at midnight UTC; TikTok scans still work.");
   const limit = 20;
@@ -759,7 +765,7 @@ async function listInstagram(env, username, admin) {
       ? `@${username}'s account is private.` : `Couldn't find reels from an Instagram account called @${username} (check the spelling).`),
       { detail: JSON.stringify(err || items[0] || null).slice(0, 200) });
   }
-  return real
+  const posts = real
     .filter((i) => !i.type || i.type === "Video")
     .map((i) => ({
       id: i.shortCode,
@@ -769,6 +775,33 @@ async function listInstagram(env, username, admin) {
       title: String(i.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
       name: i.ownerFullName || null,
     }));
+  await env.RESULTS.put(cacheKey, JSON.stringify(posts), { expirationTtl: 6 * 3600 });
+  return posts;
+}
+
+// A bare @handle: list it on TikTok and Instagram at once. On one only → scan that one. On both → the
+// visitor chooses (the same handle is often a different person on each), and the Instagram listing is
+// cached (il:) so choosing it doesn't pay Apify twice.
+async function resolveHandle(env, username, admin) {
+  const tries = ["tiktok", "instagram"];
+  const got = await Promise.allSettled(tries.map((p) => listProfile(env, p, username, admin)));
+  const found = [], errors = [];
+  got.forEach((r, i) => {
+    if (r.status === "fulfilled" && r.value.length) found.push({ platform: tries[i], posts: r.value });
+    else errors.push(r.status === "rejected" ? r.reason : fail(404, "no_account", "No videos."));
+  });
+  if (found.length === 1) return found[0];
+  if (found.length > 1) {
+    return {
+      choices: found.map((f) => {
+        const newest = [...f.posts].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0] || {};
+        return { platform: f.platform, name: f.posts.find((p) => p.name)?.name || null, latest: newest.title || "", count: f.posts.length };
+      }),
+    };
+  }
+  if (errors.every((e) => e?.code === "no_account" || e?.code === "private"))
+    throw fail(404, "no_account", `Couldn't find an account called @${username} on TikTok or Instagram (check the spelling).`);
+  throw errors.find((e) => e?.code !== "no_account") || fail(502, "list_failed", "Couldn't look that account up just now. Try again in a minute.");
 }
 
 // Errors that end the whole scan rather than just one video.
@@ -855,7 +888,17 @@ export class Scans extends DurableObject {
     };
     try {
       if (scan.status === "listing") {
-        const posts = await listProfile(this.env, scan.platform, scan.username, scan.admin);
+        let posts;
+        if (scan.platform === "auto") {
+          const r = await resolveHandle(this.env, scan.username, scan.admin);
+          if (r.choices) {
+            Object.assign(scan, { status: "choose", choices: r.choices });
+            await save();
+            return;
+          }
+          scan.platform = r.platform;
+          posts = r.posts;
+        } else posts = await listProfile(this.env, scan.platform, scan.username, scan.admin);
         if (!scan.name && posts[0]?.name && posts[0].name !== scan.username) scan.name = String(posts[0].name).slice(0, 100);
         const picks = posts
           .filter((p) => !scan.min || !p.duration || p.duration >= scan.min)

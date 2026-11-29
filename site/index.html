@@ -40,7 +40,8 @@
     <div id="scanOpts" class="scan-opts" hidden>
       <p>Checks their 10 newest videos and averages the verdicts. Type an @handle or paste a profile link.</p>
       <div class="seg-pick" role="radiogroup" aria-label="Platform">
-        <label><input type="radio" name="platform" value="tiktok" checked><span>TikTok</span></label>
+        <label><input type="radio" name="platform" value="auto" checked><span>Either</span></label>
+        <label><input type="radio" name="platform" value="tiktok"><span>TikTok</span></label>
         <label><input type="radio" name="platform" value="instagram"><span>Instagram</span></label>
       </div>
       <div class="seg-pick" role="radiogroup" aria-label="Which videos">
@@ -125,6 +126,7 @@
       <p id="scanMeta" class="meta"></p>
       <p id="scanHeadline" class="headline"></p>
       <p id="scanLine" class="prediction"></p>
+      <div id="scanChoose" class="choose" hidden></div>
       <div id="scanBars">
         <div class="meter" role="img" id="scanMeter">
           <span class="seg ai" id="sAi"></span><span class="seg assisted" id="sAs"></span><span class="seg human" id="sHu"></span>
