@@ -68,7 +68,7 @@ def main():
     if os.path.exists(OUT):
         for line in open(OUT):
             r = json.loads(line)
-            if r.get("status") == "done":
+            if r.get("status") == "done" and r.get("n") and not r.get("halt"):
                 seen.add(f"{r['platform']}:{r['handle']}")
     todo = [t if ":" in t else "tiktok:" + t for t in sys.argv[1:]]
     todo = [t for t in todo if t not in seen]
