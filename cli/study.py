@@ -174,7 +174,8 @@ def cmd_check(args):
     checked = {r["id"] for r in load(CHECKS) if not r.get("error")}
     spent = sum(r.get("cost", 0) for r in load(CHECKS) if not r.get("cached"))
     rows = [r for r in load(TRANSCRIPTS) if r["id"] not in checked and not r.get("error")
-            and r.get("words", 0) >= MIN_WORDS and r.get("language", "en") == "en"]
+            and r.get("words", 0) >= MIN_WORDS and r.get("language", "en") == "en"
+            and not garbled(r.get("text", ""))]
     if args.group:
         rows = [r for r in rows if r["group"] == args.group]
     log(f"{len(rows)} to check, ${spent:.2f} spent so far, cap ${args.max_dollars:.2f}")
@@ -212,27 +213,36 @@ def cmd_check(args):
 # ---------- report ----------
 
 def label(c):
-    """Pangram's verdict bucket from the fractions: AI if mostly AI, Mixed if any AI share, else Human."""
-    ai = (c.get("fraction_ai") or 0) + (c.get("fraction_ai_assisted") or 0)
-    if ai >= 0.5:
+    """Pangram's own verdict: "AI Generated" and "AI Detected" (part of the text) count as AI.
+    (Bucketing by fractions doesn't work: a human verdict still carries tiny AI fractions like 1e-18.)"""
+    h = c.get("headline") or ""
+    if h == "AI Generated":
         return "ai"
-    if ai > 0:
+    if h.startswith("AI"):
         return "mixed"
     return "human"
 
 
+def garbled(text):
+    """Whisper sometimes turns music or crosstalk into word salad with CJK/Hangul characters mixed in.
+    Pangram reads that as AI, so such transcripts are left out of the checks and the counts."""
+    odd = sum(1 for ch in text if ord(ch) > 0x2E80)
+    return odd >= 3
+
+
 def cmd_report(args):
-    checks = {c["id"]: c for c in load(CHECKS) if not c.get("error")}
+    bad = {r["id"] for r in load(TRANSCRIPTS) if garbled(r.get("text", ""))}
+    checks = {c["id"]: c for c in load(CHECKS) if not c.get("error") and c["id"] not in bad}
     by = defaultdict(lambda: defaultdict(int))
     for c in checks.values():
         for key in (c["group"], f"{c['group']} / {c.get('category')}"):
             by[key][label(c)] += 1
             by[key]["n"] += 1
-    print(f"{'group / category':44} {'n':>4} {'AI':>6} {'mixed':>6} {'human':>6}")
+    print(f"{'group / category':44} {'n':>4} {'AI':>6} {'part AI':>8} {'human':>6}")
     for key in sorted(by):
         d = by[key]
         pct = lambda k: f"{d[k] / d['n']:.0%}"
-        print(f"{key:44} {d['n']:>4} {pct('ai'):>6} {pct('mixed'):>6} {pct('human'):>6}")
+        print(f"{key:44} {d['n']:>4} {pct('ai'):>6} {pct('mixed'):>8} {pct('human'):>6}")
     spent = sum(c.get("cost", 0) for c in load(CHECKS))
     print(f"\n{len(checks)} checks, about ${spent:.2f} spent")
 
