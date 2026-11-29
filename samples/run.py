@@ -4,7 +4,7 @@
 Results go to results.jsonl (one line per reel tried). Re-running skips reels already recorded
 there, and the API's caches make repeats free. Build samples.json afterwards with build.py.
 
-    python3 run.py   # with .scriptcheck/.admin_token: 3 at a time, no limits; without: ~6 min apart
+    python3 run.py   # with .admin_token (repo root): 3 at a time, no limits; without: ~6 min apart
 """
 import json, os, threading, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor

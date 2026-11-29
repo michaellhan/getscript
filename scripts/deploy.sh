@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Deploys scriptcheck. Usage: scripts/deploy.sh [page|api|all]   (default: all)
+#   page  copies site/ into michaellhan/michaellhan.github.io (folder scriptcheck/) and pushes;
+#         GitHub Pages serves it at https://www.michael-han.com/scriptcheck/ about a minute later.
+#   api   `wrangler deploy` of the Worker behind /scriptcheck/api/*. The container (yt-dlp + ffmpeg)
+#         is rebuilt only when container/ changed since the last deploy from this machine; otherwise
+#         it uses --containers-rollout=none (no Docker, much faster).
+# Then pushes this repo. Refuses to run with uncommitted changes, since the page's cache-busting
+# version is the commit.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+WHAT="${1:-all}"
+cd "$HERE"
+git diff --quiet HEAD -- || { echo "Commit your changes first; not deploying."; exit 1; }
+VER="$(git rev-parse --short HEAD)"
+
+deploy_page() {
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' RETURN
+  # Blobless, shallow, sparse: fetches only the scriptcheck/ folder, not the whole site.
+  git clone -q --depth 1 --filter=blob:none --sparse https://github.com/michaellhan/michaellhan.github.io.git "$WORK/site"
+  git -C "$WORK/site" sparse-checkout set --no-cone /scriptcheck/
+  rm -rf "$WORK/site/scriptcheck"
+  mkdir -p "$WORK/site/scriptcheck"
+  cp -R "$HERE/site/." "$WORK/site/scriptcheck/"
+  # Cloudflare caches .js/.css/.json for hours: tag each with the commit so every deploy loads fresh.
+  sed -E -i '' "s#(style\.css|app\.js)\?v=[^\"]*#\1?v=$VER#g" "$WORK/site/scriptcheck/index.html"
+  sed -E -i '' "s#samples\.json\?v=[^\"]*#samples.json?v=$VER#g" "$WORK/site/scriptcheck/app.js"
+  cd "$WORK/site"
+  git add -A scriptcheck
+  if git diff --cached --quiet; then
+    echo "Page already up to date."
+  else
+    git commit -q -m "scriptcheck: deploy $VER"
+    git push -q origin HEAD:main
+    echo "Page deployed; https://www.michael-han.com/scriptcheck/ updates in about a minute."
+  fi
+  cd "$HERE"
+}
+
+deploy_api() {
+  [ -d node_modules ] || npm install --silent
+  HASH="$(git rev-parse HEAD:container)"
+  if [ "$(cat .deployed-container 2>/dev/null)" = "$HASH" ]; then
+    npx wrangler deploy --containers-rollout=none
+  else
+    docker info >/dev/null 2>&1 || { echo "container/ changed: start Docker for the container build."; exit 1; }
+    npx wrangler deploy
+    echo "$HASH" > .deployed-container
+  fi
+}
+
+case "$WHAT" in
+  page) deploy_page ;;
+  api) deploy_api ;;
+  all) deploy_api; deploy_page ;;
+  *) echo "usage: scripts/deploy.sh [page|api|all]"; exit 1 ;;
+esac
+git push -q && echo "Pushed → $(git remote get-url origin)" || echo "(not pushed: no remote yet)"

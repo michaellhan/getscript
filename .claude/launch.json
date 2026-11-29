@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "scriptcheck",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/serve.mjs", "8655"],
+      "port": 8655
+    }
+  ]
+}

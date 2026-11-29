@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write scriptcheck/samples.json (the landing page's "Sample accounts") from results.jsonl.
+"""Write site/samples.json (the landing page's "Sample accounts") from results.jsonl.
 
 For each sample handle it opens one saved check to learn the account key, then snapshots that
 account's live stats. Run after run.py, then commit and push the page.
@@ -8,7 +8,7 @@ import json, os, time, urllib.request
 
 API = "https://www.michael-han.com/scriptcheck/api"
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEST = os.path.join(HERE, "..", "..", "scriptcheck", "samples.json")
+DEST = os.path.join(HERE, "..", "site", "samples.json")
 # Accounts checked before this batch that belong in the strip too (platform/account id).
 EXTRA = ["tiktok/7664638705177150477"]  # NASA on TikTok
 
