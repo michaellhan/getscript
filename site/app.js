@@ -99,7 +99,7 @@ function fmtDur(s) {
 /* ---------- rendering ---------- */
 
 function clearResult() {
-  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict"]) $(id).hidden = true;
+  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict", "acctLink", "account"]) $(id).hidden = true;
   $("script").hidden = false;
 }
 
@@ -117,15 +117,21 @@ function setMeta(t, label) {
   if (label) bits.push(label);
   else if (m.uploader) {
     const who = m.platform === "tiktok" ? "@" + m.uploader : m.uploader;
-    if (m.url) {
+    const key = accountKey(m);
+    if (key) {
       const a = document.createElement("a");
-      a.href = m.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = who;
+      a.href = `?a=${key}`; a.textContent = who; a.title = "See every checked reel from this account";
       bits.push(a);
     } else bits.push(who);
   }
   const d = label ? "" : fmtDur(m.duration || t.duration);
   if (d) bits.push(d);
   bits.push(`${t.words} words`);
+  if (!label && m.url) {
+    const a = document.createElement("a");
+    a.href = m.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "post ↗";
+    bits.push(a);
+  }
   bits.forEach((b, i) => { if (i) box.append(" · "); box.append(b); });
 }
 
@@ -147,8 +153,7 @@ function showScript(t) {
 
 function showVerdict(v) {
   $("verdict").hidden = false;
-  const short = (v.prediction_short || "").toLowerCase();
-  const tone = short === "ai" ? "ai" : short === "human" ? "human" : short === "mixed" ? "mixed" : "";
+  const tone = toneOf(v.prediction_short, v.headline);
   $("headline").textContent = v.headline || v.prediction_short || "Result";
   $("headline").className = "headline " + tone;
   $("prediction").textContent = (v.prediction || "") + (v.truncated ? " Only the first 1,500 words were checked." : "");
@@ -218,6 +223,7 @@ async function judge(text) {
       remember(v.id, v, current);
     }
     showVerdict(v);
+    offerAccount(current?.meta);
     clearPending();
     status("");
   } catch (e) {
@@ -404,6 +410,110 @@ async function resume() {
 }
 $("resumeBtn").addEventListener("click", resume);
 
+/* ---------- account stats ---------- */
+
+// Same rule as the server: platform + the platform's numeric account id (survives renames).
+function accountKey(m) {
+  const platform = String(m?.platform || "");
+  const handle = String(m?.handle || (platform === "tiktok" ? m?.uploader : "") || "");
+  return /^(instagram|tiktok)$/.test(platform) && /^[\w.-]{1,64}$/.test(handle) ? `${platform}/${handle}` : null;
+}
+const displayName = (a) => a.platform === "tiktok" && a.username ? "@" + a.username : (a.name || (a.username ? "@" + a.username : "This account"));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+async function offerAccount(meta) {
+  const key = accountKey(meta);
+  if (!key) return;
+  try {
+    const a = await getJSON(`/account/${key}`);
+    if (a.totals.reels < 2) return;
+    const el = $("acctLink");
+    el.href = `?a=${key}`;
+    el.textContent = `${displayName(a)}: ${a.totals.reels} reels checked, ${a.totals.ai} flagged AI →`;
+    el.hidden = false;
+  } catch {}
+}
+
+// Go by the headline people see ("AI Detected" can come with prediction_short "Mixed").
+function toneOf(short, headline) {
+  const h = String(headline || "").toLowerCase();
+  if (/human/.test(h)) return "human";
+  if (/assist|mixed/.test(h)) return "mixed";
+  if (/\bai\b/.test(h)) return "ai";
+  short = String(short || "").toLowerCase();
+  return short === "ai" ? "ai" : short === "human" ? "human" : short === "mixed" ? "mixed" : "";
+}
+
+async function openAccount(key) {
+  busy(true);
+  status("Loading the account…");
+  try {
+    const a = await getJSON(`/account/${key.split("/").map(encodeURIComponent).join("/")}`);
+    renderAccount(a);
+    status("");
+  } catch (e) {
+    status(e.message, true);
+  } finally {
+    busy(false);
+  }
+}
+
+function renderAccount(a) {
+  const t = a.totals, n = t.reels;
+  $("result").hidden = true;
+  $("account").hidden = false;
+  document.title = `${displayName(a)} · Script check`;
+
+  $("acctName").textContent = a.name || displayName(a);
+  const meta = $("acctMeta");
+  meta.textContent = "";
+  const bits = [];
+  if (a.username && a.name !== "@" + a.username) bits.push("@" + a.username);
+  bits.push(a.platform === "tiktok" ? "TikTok" : "Instagram");
+  if (a.profile_url) {
+    const l = document.createElement("a");
+    l.href = a.profile_url; l.target = "_blank"; l.rel = "noopener"; l.textContent = "profile ↗";
+    bits.push(l);
+  }
+  bits.forEach((b, i) => { if (i) meta.append(" · "); meta.append(b); });
+
+  let head, tone;
+  if (t.ai > 0) { head = `${t.ai} of ${plural(n, "reel", "reels")} flagged as AI`; tone = t.ai / n >= 0.5 ? "ai" : "mixed"; }
+  else if (t.mixed > 0) { head = `${t.mixed} of ${plural(n, "reel", "reels")} partly AI`; tone = "mixed"; }
+  else { head = n === 1 ? "Their one checked reel reads as human" : `All ${n} checked reels read as human`; tone = "human"; }
+  $("acctHeadline").textContent = head;
+  $("acctHeadline").className = "headline " + tone;
+  $("acctLine").textContent = `Across ${plural(n, "checked reel", "checked reels")}, Pangram rated ${pct(t.avg_ai)} of the scripts' writing as AI-generated on average` +
+    (t.avg_assisted >= 0.005 ? ` and ${pct(t.avg_assisted)} as AI-assisted.` : ".");
+
+  const share = (k) => (n ? k / n : 0);
+  for (const id of ["aAi", "aMx", "aHu"]) $(id).style.width = "0";
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    $("aAi").style.width = pct(share(t.ai)); $("aMx").style.width = pct(share(t.mixed)); $("aHu").style.width = pct(share(t.human));
+  }));
+  $("cAi").textContent = t.ai; $("cMx").textContent = t.mixed; $("cHu").textContent = t.human;
+  $("acctMeter").setAttribute("aria-label", `${t.ai} AI, ${t.mixed} mixed, ${t.human} human`);
+
+  const ul = $("acctList");
+  ul.textContent = "";
+  for (const p of a.posts) {
+    const li = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = `?r=${p.id}`;
+    const tone = toneOf(p.short, p.headline);
+    const dot = document.createElement("i"); dot.className = "sw " + (tone || "none");
+    const name = document.createElement("span"); name.className = "r-title";
+    name.textContent = p.caption || `Reel${p.duration ? ` · ${fmtDur(p.duration)}` : ""}`;
+    const verdict = document.createElement("span"); verdict.className = "r-verdict " + tone;
+    verdict.textContent = p.headline || p.short || "";
+    const score = document.createElement("span"); score.className = "r-when";
+    score.textContent = `${pct(p.ai)} AI`;
+    link.append(dot, name, verdict, score);
+    li.append(link);
+    ul.append(li);
+  }
+}
+
 /* ---------- saved checks ---------- */
 
 const RECENT_KEY = "scriptcheck:recent";
@@ -417,12 +527,11 @@ function titleFor(t) {
   return "Pasted text";
 }
 function remember(id, v, t) {
-  const short = (v.prediction_short || "").toLowerCase();
   const item = {
     id, at: Date.now(),
     title: titleFor(t) + ($("script-h").textContent === "Caption" ? " (caption)" : ""),
     headline: v.headline || v.prediction_short || "",
-    tone: short === "ai" ? "ai" : short === "human" ? "human" : short === "mixed" ? "mixed" : "",
+    tone: toneOf(v.prediction_short, v.headline),
   };
   const list = [item, ...loadRecent().filter((x) => x.id !== id)].slice(0, 12);
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
@@ -478,6 +587,7 @@ async function openSaved(id) {
     if (r.kind === "text") setMeta(t, "Text");
     if (r.meta?.url) { link.value = r.meta.url; syncPaste(); }
     showVerdict(r.verdict);
+    if (r.kind === "transcript") offerAccount(r.meta);
     remember(id, r.verdict, t);
     status("");
   } catch (e) {
@@ -489,7 +599,8 @@ async function openSaved(id) {
 
 renderRecent();
 const params = new URLSearchParams(location.search);
-if (params.get("r")) openSaved(params.get("r"));
+if (params.get("a")) openAccount(params.get("a"));
+else if (params.get("r")) openSaved(params.get("r"));
 else if (params.get("u")) {
   // Reloading a link mid-check: reuse the saved transcript if there is one, else rejoin the job.
   const p = loadPending();

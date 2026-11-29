@@ -5,6 +5,7 @@
 //   POST /scriptcheck/api/check     {text, ref?} -> Pangram verdict + saved check id (needs PANGRAM_API_KEY)
 //   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
 //   GET  /scriptcheck/api/job/<id>            -> progress of a link check started by /transcribe
+//   GET  /scriptcheck/api/account/<platform>/<id> -> every checked reel by one account, with totals
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
 // hash (p:, so the same words never cost a second Pangram call), and saved checks (r:).
@@ -61,6 +62,7 @@ export default {
       return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY) });
     }
     if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
+    if (request.method === "GET" && path.startsWith("/account/")) return getAccount(env, path.slice(9));
     if (request.method === "GET" && path.startsWith("/job/")) return getJob(env, decodeURIComponent(path.slice(5)));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -370,7 +372,7 @@ async function saveCheck(env, ref, text, hash, verdict) {
   let meta = null, kind = "text";
   const r = typeof ref === "string" && /^[a-z]+\/[\w-]{3,80}$/.test(ref) ? ref : null;
   if (r) {
-    const t = await env.RESULTS.get(`t:${r}`, "json");
+    const t = await transcriptFor(env, r);
     const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
     if (t && norm(t.text) === text) { meta = t.meta || null; kind = "transcript"; }
     else if (t && norm(t.meta?.caption) === text) { meta = t.meta || null; kind = "caption"; }
@@ -382,7 +384,104 @@ async function saveCheck(env, ref, text, hash, verdict) {
       id, kind, ref: kind === "text" ? null : r, meta, text, verdict, savedAt: new Date().toISOString(),
     }));
   }
+  // Reel verdicts (not captions or pasted text) count toward the account's stats.
+  if (kind === "transcript") await recordForAccount(env, r, id, meta, verdict).catch((e) => console.error("account", e));
   return id;
+}
+
+// KV can take up to a minute to show a value written elsewhere, so a transcript the job just saved
+// may not be visible yet. The job's Durable Object always has it.
+async function transcriptFor(env, ref) {
+  const t = await env.RESULTS.get(`t:${ref}`, "json");
+  if (t || ref.startsWith("upload/")) return t;
+  const job = await (await env.JOBS.get(env.JOBS.idFromName(ref.replace("/", "-"))).fetch("https://job/")).json();
+  return job.status === "done" ? job.result : null;
+}
+
+/* ---------- per-account stats ---------- */
+
+// Accounts are keyed by the platform's numeric account id, which survives renames.
+function accountKey(meta) {
+  const platform = String(meta?.platform || "");
+  const handle = String(meta?.handle || (platform === "tiktok" ? meta?.uploader : "") || "");
+  if (!/^(instagram|tiktok)$/.test(platform) || !/^[\w.-]{1,64}$/.test(handle)) return null;
+  return `${platform}/${handle}`;
+}
+
+function profileUrl(platform, username) {
+  if (!username) return null;
+  return platform === "tiktok" ? `https://www.tiktok.com/@${username}` : `https://www.instagram.com/${username}/`;
+}
+
+async function recordForAccount(env, ref, id, meta, v) {
+  const acct = accountKey(meta);
+  if (!acct) return;
+  const [platform] = acct.split("/");
+  const username = meta.username || (platform === "tiktok" ? meta.uploader : null);
+  const stub = env.ACCOUNTS.get(env.ACCOUNTS.idFromName(acct));
+  await stub.fetch("https://acct/", {
+    method: "POST",
+    body: JSON.stringify({
+      profile: { key: acct, platform, name: meta.uploader || username || null, username: username || null },
+      post: {
+        ref, id, url: meta.url || null,
+        caption: String(meta.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
+        short: v.prediction_short || null, headline: v.headline || null,
+        ai: v.fraction_ai ?? null, assisted: v.fraction_ai_assisted ?? null, human: v.fraction_human ?? null,
+        duration: meta.duration || null,
+      },
+    }),
+  });
+}
+
+// Go by the headline people see ("AI Detected" can come with prediction_short "Mixed").
+function verdictClass(headline, short) {
+  const h = String(headline || "").toLowerCase();
+  if (/human/.test(h)) return "human";
+  if (/assist|mixed/.test(h)) return "mixed";
+  if (/\bai\b/.test(h)) return "ai";
+  const s = String(short || "").toLowerCase();
+  return s === "ai" ? "ai" : s === "human" ? "human" : s === "mixed" ? "mixed" : "unknown";
+}
+
+export class Accounts extends DurableObject {
+  async fetch(request) {
+    if (request.method === "POST") {
+      const { profile, post } = await request.json();
+      const old = (await this.ctx.storage.get("profile")) || {};
+      const keep = Object.fromEntries(Object.entries(profile).filter(([, v]) => v));
+      await this.ctx.storage.put("profile", { ...old, ...keep });
+      const prev = await this.ctx.storage.get(`p:${post.ref}`);
+      await this.ctx.storage.put(`p:${post.ref}`, { ...post, at: prev?.at || Date.now() });
+      return Response.json({ ok: true });
+    }
+    const profile = await this.ctx.storage.get("profile");
+    if (!profile) return Response.json({ none: true });
+    const posts = [...(await this.ctx.storage.list({ prefix: "p:" })).values()].sort((a, b) => b.at - a.at);
+    return Response.json({ profile, posts });
+  }
+}
+
+async function getAccount(env, rest) {
+  const acct = decodeURIComponent(rest);
+  if (!/^(instagram|tiktok)\/[\w.-]{1,64}$/.test(acct)) return oops(404, "not_found", "No such account.");
+  const d = await (await env.ACCOUNTS.get(env.ACCOUNTS.idFromName(acct)).fetch("https://acct/")).json();
+  if (d.none) return oops(404, "not_found", "No reels from this account have been checked yet.");
+  const posts = d.posts;
+  const n = posts.length;
+  const count = (s) => posts.filter((p) => verdictClass(p.headline, p.short) === s).length;
+  const avg = (k) => (n ? posts.reduce((t, p) => t + (p[k] || 0), 0) / n : 0);
+  return json({
+    ...d.profile,
+    profile_url: profileUrl(d.profile.platform, d.profile.username),
+    totals: {
+      reels: n, ai: count("ai"), mixed: count("mixed"), human: count("human"),
+      avg_ai: avg("ai"), avg_assisted: avg("assisted"), avg_human: avg("human"),
+      first_at: n ? Math.min(...posts.map((p) => p.at)) : null,
+      last_at: n ? Math.max(...posts.map((p) => p.at)) : null,
+    },
+    posts,
+  });
 }
 
 async function getResult(env, id) {

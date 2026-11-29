@@ -87,6 +87,9 @@ def fetch_audio(url):
             "platform": (meta.get("extractor_key") or "").lower(),
             "uploader": meta.get("uploader") or meta.get("channel"),
             "handle": meta.get("uploader_id") or meta.get("channel"),
+            # Instagram: channel is the @username. TikTok: uploader is the @username.
+            "username": (meta.get("channel") if (meta.get("extractor_key") or "").lower() == "instagram"
+                         else meta.get("uploader")),
             "duration": meta.get("duration"),
             "caption": (meta.get("description") or "")[:2000],
             "url": meta.get("webpage_url") or url,

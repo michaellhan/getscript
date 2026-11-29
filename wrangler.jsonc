@@ -24,12 +24,14 @@
     "bindings": [
       { "name": "FETCHER", "class_name": "Fetcher" },
       { "name": "BUDGET", "class_name": "Budget" },
-      { "name": "JOBS", "class_name": "Jobs" }
+      { "name": "JOBS", "class_name": "Jobs" },
+      { "name": "ACCOUNTS", "class_name": "Accounts" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Fetcher", "Budget"] },
-    { "tag": "v2", "new_sqlite_classes": ["Jobs"] }
+    { "tag": "v2", "new_sqlite_classes": ["Jobs"] },
+    { "tag": "v3", "new_sqlite_classes": ["Accounts"] }
   ],
   "vars": {
     // Pangram costs $0.05 per 100 words, so checks are capped. Cached repeats don't count.

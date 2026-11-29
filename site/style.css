@@ -299,3 +299,23 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
 /* "Pick up where you left off" line for an unfinished check */
 .resume { margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted); }
 .resume .textlink { color: var(--text); font-size: inherit; }
+
+/* Account stats (?a=platform/id) */
+.account { margin-top: 3rem; animation: rise 0.35s var(--ease) both; }
+.acct-who { font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; }
+.account .meta { margin-top: 0.125rem; }
+.account .headline { margin-top: 1.25rem; font-size: 2.25rem; }
+.rows-wrap { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.rows { list-style: none; margin-top: 0.5rem; }
+.rows li a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0 0.75rem;
+  padding: 0.55rem 0; text-decoration: none; font-size: 0.9375rem; border-bottom: 1px solid var(--rule);
+}
+.rows li:last-child a { border-bottom: 0; }
+.rows li a:hover .r-title { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.rows .sw { margin-right: 0; }
+@media (max-width: 480px) {
+  .account .headline { font-size: 1.875rem; }
+  .rows li a { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .rows .r-when { display: none; }
+}
