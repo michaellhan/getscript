@@ -1,6 +1,8 @@
 {
   // API behind michael-han.com/scriptcheck: reel/TikTok link -> transcript -> Pangram verdict.
   // Deploy from this folder: `npx wrangler deploy` (Docker must be running: it builds the container).
+  // Worker-only change (container/ untouched)? `npx wrangler deploy --containers-rollout=none`
+  // skips the container build entirely: no Docker needed, and much faster.
   "name": "scriptcheck",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",

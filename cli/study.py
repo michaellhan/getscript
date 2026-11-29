@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""study: run a batch of reels through scriptcheck for the "how many reel scripts are AI-written" study.
+
+  study.py fetch ITEMS.jsonl          download audio only (light; no Whisper)
+  study.py transcribe ITEMS.jsonl     transcribe every item, downloading any not fetched yet (free, local
+                                      Whisper; run under `heavy`)
+  study.py check [--max-dollars 10]   send transcripts straight to Pangram (costs money)
+  study.py report                     print rates by group and category
+
+ITEMS.jsonl has one object per line: {"id", "group", "category", "url"} or {..., "audio": "path"}.
+group is what the item is for: "human_baseline" (posted before ChatGPT), "ai_synthetic" (AI-written,
+read aloud), "current" (the actual sample).
+
+Only the first WORDS_SENT words of each script go to Pangram, which caps the price per check, and
+scripts under MIN_WORDS are skipped (too short to judge). Checks call Pangram directly with the key in
+~/.config/aicheck/pangram_key (or PANGRAM_API_KEY), each with a public Pangram report link.
+Everything lands in study/data/: transcripts.jsonl, checks.jsonl. Re-running skips finished items.
+"""
+import argparse
+import json
+import math
+import random
+import sys
+import tempfile
+import time
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import aicheck  # noqa: E402  download_audio, transcribe_inprocess, pangram_key, pangram_check
+
+DATA = HERE.parent / "study" / "data"
+TRANSCRIPTS = DATA / "transcripts.jsonl"
+CHECKS = DATA / "checks.jsonl"
+MIN_WORDS = 80
+WORDS_SENT = 150
+DOLLARS_PER_100_WORDS = 0.05
+
+
+def log(msg):
+    print(f"· {msg}", file=sys.stderr, flush=True)
+
+
+def load(path):
+    if not path.exists():
+        return []
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+
+
+def append(path, row):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+# ---------- fetch (download only: light, no Whisper) ----------
+
+AUDIO = DATA / "audio"
+
+
+def cmd_fetch(args):
+    AUDIO.mkdir(parents=True, exist_ok=True)
+    todo = [i for i in load(Path(args.items)) if i.get("url")
+            and not list(AUDIO.glob(f"{i['id']}.*"))]
+    log(f"{len(todo)} to download")
+    for n, item in enumerate(todo, 1):
+        with tempfile.TemporaryDirectory(prefix="study-") as tmp:
+            try:
+                audio, meta = aicheck.download_audio(item["url"], tmp, args.cookies)
+            except SystemExit:
+                (AUDIO / f"{item['id']}.failed").write_text("")
+                log(f"[{n}/{len(todo)}] {item['id']}: download failed")
+                continue
+            dest = AUDIO / f"{item['id']}{audio.suffix}"
+            audio.replace(dest)
+            keep = {k: meta.get(k) for k in ("uploader", "channel", "upload_date", "duration", "view_count")}
+            (AUDIO / f"{item['id']}.json").write_text(json.dumps(keep))
+            log(f"[{n}/{len(todo)}] {item['id']}: {keep.get('duration')}s")
+        time.sleep(random.uniform(2, 5))  # be gentle with the platform
+
+
+# ---------- transcribe ----------
+
+def cmd_transcribe(args):
+    items = load(Path(args.items))
+    done = {r["id"] for r in load(TRANSCRIPTS)}
+    todo = [i for i in items if i["id"] not in done]
+    log(f"{len(todo)} to transcribe ({len(done)} already done)")
+    for n, item in enumerate(todo, 1):
+        row = {k: item[k] for k in ("id", "group", "category") if k in item}
+        row.update({k: item[k] for k in ("url", "note") if k in item})
+        local = [p for p in AUDIO.glob(f"{item['id']}.*") if p.suffix not in (".json", ".failed")]
+        try:
+            if list(AUDIO.glob(f"{item['id']}.failed")):
+                raise SystemExit
+            if local:  # fetched earlier by `study.py fetch`
+                meta = json.loads((AUDIO / f"{item['id']}.json").read_text())
+                row.update(uploader=meta.get("uploader") or meta.get("channel"),
+                           upload_date=meta.get("upload_date"), duration=meta.get("duration"),
+                           views=meta.get("view_count"))
+                t = aicheck.transcribe_inprocess(local[0])
+            elif item.get("audio"):
+                t = aicheck.transcribe_inprocess(item["audio"])
+            else:
+                with tempfile.TemporaryDirectory(prefix="study-") as tmp:
+                    audio, meta = aicheck.download_audio(item["url"], tmp, args.cookies)
+                    row.update(uploader=meta.get("uploader") or meta.get("channel"),
+                               upload_date=meta.get("upload_date"), duration=meta.get("duration"),
+                               views=meta.get("view_count"))
+                    t = aicheck.transcribe_inprocess(audio)
+                time.sleep(random.uniform(2, 5))  # be gentle with the platform
+            row.update(text=t["text"], language=t.get("language"), words=len(t["text"].split()))
+        except SystemExit:  # aicheck.die() on a failed download
+            row.update(error="download_failed")
+        except Exception as e:  # noqa: BLE001 - one bad item shouldn't stop the batch
+            row.update(error=f"{type(e).__name__}: {e}"[:300])
+        append(TRANSCRIPTS, row)
+        log(f"[{n}/{len(todo)}] {row['id']}: " + (row.get("error") or f"{row['words']} words, {row.get('language')}"))
+
+
+# ---------- check ----------
+
+def post_check(text, key):
+    """One Pangram call. aicheck.die()s on errors, so turn its exit into an error dict."""
+    import io
+    import contextlib
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            return aicheck.pangram_check(text, key)
+    except SystemExit:
+        msg = err.getvalue().strip()
+        code = ("no_credits" if "402" in msg else "no_key" if "401" in msg
+                else "rate_limited" if "429" in msg else "pangram_timeout" if "timed out" in msg
+                else "pangram_error")
+        return {"error": code, "message": msg[-300:]}
+
+
+def cost(words):
+    # Assume Pangram rounds up to the next 100 words, so the estimate never undershoots.
+    return math.ceil(words / 100) * DOLLARS_PER_100_WORDS
+
+
+def cmd_check(args):
+    key = aicheck.pangram_key()
+    if not key:
+        sys.exit("no Pangram key: put it in ~/.config/aicheck/pangram_key (or set PANGRAM_API_KEY)")
+    checked = {r["id"] for r in load(CHECKS) if not r.get("error")}
+    spent = sum(r.get("cost", 0) for r in load(CHECKS) if not r.get("cached"))
+    rows = [r for r in load(TRANSCRIPTS) if r["id"] not in checked and not r.get("error")
+            and r.get("words", 0) >= MIN_WORDS and r.get("language", "en") == "en"]
+    if args.group:
+        rows = [r for r in rows if r["group"] == args.group]
+    log(f"{len(rows)} to check, ${spent:.2f} spent so far, cap ${args.max_dollars:.2f}")
+    for n, r in enumerate(rows, 1):
+        text = " ".join(r["text"].split()[:WORDS_SENT])
+        c = cost(len(text.split()))
+        if spent + c > args.max_dollars:
+            log(f"stopping: next check would pass the ${args.max_dollars:.2f} cap")
+            break
+        for attempt in range(3):
+            v = post_check(text, key)
+            if v.get("error") not in ("pangram_timeout", "rate_limited", "pangram_lost"):
+                break
+            time.sleep(10 * (attempt + 1))
+        out = {"id": r["id"], "group": r["group"], "category": r.get("category"),
+               "words_sent": len(text.split())}
+        if v.get("error"):
+            out["error"] = v["error"]
+            out["message"] = v.get("message")
+        else:
+            out.update(prediction_short=v.get("prediction_short"), headline=v.get("headline"),
+                       fraction_ai=v.get("fraction_ai"), fraction_ai_assisted=v.get("fraction_ai_assisted"),
+                       fraction_human=v.get("fraction_human"), link=v.get("dashboard_link"),
+                       windows=[{k: w.get(k) for k in ("label", "confidence", "ai_assistance_score")}
+                                for w in v.get("windows") or []],
+                       cost=c)
+            spent += out["cost"]
+        append(CHECKS, out)
+        log(f"[{n}/{len(rows)}] {r['id']}: {out.get('error') or out['headline']}  (${spent:.2f})")
+        if out.get("error") in ("no_key", "no_credits"):
+            log("Pangram can't answer (key or credits); stopping")
+            break
+
+
+# ---------- report ----------
+
+def label(c):
+    """Pangram's verdict bucket from the fractions: AI if mostly AI, Mixed if any AI share, else Human."""
+    ai = (c.get("fraction_ai") or 0) + (c.get("fraction_ai_assisted") or 0)
+    if ai >= 0.5:
+        return "ai"
+    if ai > 0:
+        return "mixed"
+    return "human"
+
+
+def cmd_report(args):
+    checks = {c["id"]: c for c in load(CHECKS) if not c.get("error")}
+    by = defaultdict(lambda: defaultdict(int))
+    for c in checks.values():
+        for key in (c["group"], f"{c['group']} / {c.get('category')}"):
+            by[key][label(c)] += 1
+            by[key]["n"] += 1
+    print(f"{'group / category':44} {'n':>4} {'AI':>6} {'mixed':>6} {'human':>6}")
+    for key in sorted(by):
+        d = by[key]
+        pct = lambda k: f"{d[k] / d['n']:.0%}"
+        print(f"{key:44} {d['n']:>4} {pct('ai'):>6} {pct('mixed'):>6} {pct('human'):>6}")
+    spent = sum(c.get("cost", 0) for c in load(CHECKS))
+    print(f"\n{len(checks)} checks, about ${spent:.2f} spent")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("fetch", "transcribe"):
+        t = sub.add_parser(name)
+        t.add_argument("items")
+        t.add_argument("--cookies", metavar="BROWSER")
+    c = sub.add_parser("check")
+    c.add_argument("--max-dollars", type=float, default=10.0)
+    c.add_argument("--group")
+    sub.add_parser("report")
+    args = ap.parse_args()
+    {"fetch": cmd_fetch, "transcribe": cmd_transcribe, "check": cmd_check,
+     "report": cmd_report}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()
