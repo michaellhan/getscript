@@ -82,9 +82,13 @@ def fetch_audio(url):
             raise
         with open(out, "rb") as f:
             audio = f.read()
+        platform = (meta.get("extractor_key") or "").lower()
         info = {
             "id": meta.get("id"),
-            "platform": (meta.get("extractor_key") or "").lower(),
+            "platform": platform,
+            # The creator's display name ("NASA"), as opposed to the @username ("nasa").
+            # Instagram puts it in uploader; TikTok puts its nickname in channel.
+            "name": (meta.get("channel") if platform == "tiktok" else meta.get("uploader")) or None,
             "uploader": meta.get("uploader") or meta.get("channel"),
             "handle": meta.get("uploader_id") or meta.get("channel"),
             # Instagram: channel is the @username. TikTok: uploader is the @username.
