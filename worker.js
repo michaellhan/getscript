@@ -9,6 +9,7 @@
 //   POST /scriptcheck/api/scan      {input, min?} -> scan an account's 10 newest videos (TikTok @handle or
 //                                    profile link, or several pasted reel links); returns the scan
 //   GET  /scriptcheck/api/scan/<id>              -> a scan's progress and report (what ?s=<id> opens)
+//   POST /scriptcheck/api/admin/usage (x-admin-token) -> paid Pangram calls and words per UTC day
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
 // hash (p:, so the same words never cost a second Pangram call), saved checks (r:) and share links
@@ -29,8 +30,27 @@ export class Fetcher extends Container {
 // Counts uses per IP per hour and Pangram checks per UTC day, in one place for the whole site.
 export class Budget extends DurableObject {
   async fetch(request) {
-    const { ip, kind, perHour, perDay } = await request.json();
+    const body = await request.json();
     const now = Date.now();
+    const day = new Date(now).toISOString().slice(0, 10);
+    // Paid Pangram calls and their words per UTC day, kept for good (a few bytes a day), so
+    // michael-han.com/usage can show what Pangram costs. Admin batch runs count here too.
+    if (body.op === "pangram") {
+      const [c = 0, w = 0] = [await this.ctx.storage.get(`pc:${day}`), await this.ctx.storage.get(`pw:${day}`)];
+      await this.ctx.storage.put({ [`pc:${day}`]: c + 1, [`pw:${day}`]: w + (Number(body.words) || 0) });
+      return Response.json({ ok: true });
+    }
+    if (body.op === "report") {
+      const out = {};
+      for (const prefix of ["pc:", "pw:", "d:check:"]) {
+        for (const [k, v] of await this.ctx.storage.list({ prefix })) {
+          const [kind, d] = prefix === "d:check:" ? ["visitorChecks", k.slice(8)] : [prefix === "pc:" ? "calls" : "words", k.slice(3)];
+          (out[d] ||= {})[kind] = v;
+        }
+      }
+      return Response.json(out);
+    }
+    const { ip, kind, perHour, perDay } = body;
     const hourKey = `h:${kind}:${ip}:${Math.floor(now / 3600e3)}`;
     const dayKey = `d:${kind}:${new Date(now).toISOString().slice(0, 10)}`;
     const [h = 0, d = 0] = [await this.ctx.storage.get(hourKey), await this.ctx.storage.get(dayKey)];
@@ -81,6 +101,12 @@ export default {
       if (path === "/scan") return await startScan(request, env, ip);
       // After a container deploy the running fetcher keeps its old image until it sleeps; the deploy
       // script calls this so the next request starts the new one.
+      // Pangram calls and words per UTC day, for michael-han.com/usage.
+      if (path === "/admin/usage") {
+        if (!admin) return oops(403, "forbidden", "Owner only.");
+        const stub = env.BUDGET.get(env.BUDGET.idFromName("global"));
+        return json(await (await stub.fetch("https://budget/", { method: "POST", body: JSON.stringify({ op: "report" }) })).json());
+      }
       if (path === "/admin/restart-fetcher") {
         if (!admin) return oops(403, "forbidden", "Owner only.");
         await getContainer(env.FETCHER).stop();
@@ -409,6 +435,11 @@ async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
     });
     if (!sub.ok) throw await pangramError(sub);
     ({ task_id } = await sub.json());
+    try {
+      await env.BUDGET.get(env.BUDGET.idFromName("global")).fetch("https://budget/", {
+        method: "POST", body: JSON.stringify({ op: "pangram", words: text.split(" ").length }),
+      });
+    } catch (e) { console.error("pangram usage count", e); }
     await env.RESULTS.put(`pt:${hash}`, task_id, { expirationTtl: 86400 });
   }
   const started = Date.now();
