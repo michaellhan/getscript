@@ -27,19 +27,22 @@
       { "name": "FETCHER", "class_name": "Fetcher" },
       { "name": "BUDGET", "class_name": "Budget" },
       { "name": "JOBS", "class_name": "Jobs" },
-      { "name": "ACCOUNTS", "class_name": "Accounts" }
+      { "name": "ACCOUNTS", "class_name": "Accounts" },
+      { "name": "SCANS", "class_name": "Scans" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Fetcher", "Budget"] },
     { "tag": "v2", "new_sqlite_classes": ["Jobs"] },
-    { "tag": "v3", "new_sqlite_classes": ["Accounts"] }
+    { "tag": "v3", "new_sqlite_classes": ["Accounts"] },
+    { "tag": "v4", "new_sqlite_classes": ["Scans"] }
   ],
   "vars": {
     // Pangram costs $0.05 per 100 words, so checks are capped. Cached repeats don't count.
     "CHECKS_PER_HOUR": "10",   // per IP
     "CHECKS_PER_DAY": "150",   // everyone together, resets at midnight UTC (~$10-25/day worst case)
     "TRANSCRIBES_PER_HOUR": "30",
+    "SCANS_PER_HOUR": "3",     // per IP; each scan checks up to 10 videos, counted in CHECKS_PER_DAY
     "PANGRAM_MODEL": "pangram-4"
   },
   // Burst ceilings (the binding only supports 10 s or 60 s windows).

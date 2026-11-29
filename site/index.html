@@ -11,7 +11,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0e">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2223%22 fill=%22%231c1c1c%22/><circle cx=%2256%22 cy=%2244%22 r=%2228%22 fill=%22%23fafaf9%22/><circle cx=%2240%22 cy=%2260%22 r=%2222%22 fill=%22%231c1c1c%22/></svg>">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <script src="/ph.js?v=20261113-visible" async></script>
 </head>
 <body>
@@ -22,7 +22,7 @@
 
     <form id="form" class="ask" autocomplete="off" novalidate>
       <div class="field" id="drop">
-        <input id="link" type="url" inputmode="url" enterkeyhint="go" placeholder="Paste a reel or TikTok link" aria-label="Reel or TikTok link" spellcheck="false" autocapitalize="off">
+        <input id="link" type="text" inputmode="url" enterkeyhint="go" placeholder="Paste a reel or TikTok link" aria-label="Reel or TikTok link" spellcheck="false" autocapitalize="off">
         <button type="button" id="pasteBtn" class="paste" hidden>Paste</button>
       </div>
       <button id="go" class="go" type="submit">Check</button>
@@ -30,9 +30,19 @@
     </form>
     <p class="under">
       <span id="status" class="status" role="status" aria-live="polite"></span>
-      <span id="alt" class="alt">or <label class="textlink" for="file">upload a video</label></span>
+      <span id="alt" class="alt">or <label class="textlink" for="file">upload a video</label> · <button id="scanMode" class="textlink" type="button">scan an account</button></span>
       <input id="file" type="file" accept="video/*,audio/*" hidden>
     </p>
+
+    <div id="scanOpts" class="scan-opts" hidden>
+      <p>Checks their 10 newest videos and averages the verdicts. TikTok handles work; for Instagram, paste several reel links.</p>
+      <div class="seg-pick" role="radiogroup" aria-label="Which videos">
+        <label><input type="radio" name="minLen" value="0" checked><span>Any length</span></label>
+        <label><input type="radio" name="minLen" value="30"><span>30s or longer</span></label>
+        <label><input type="radio" name="minLen" value="60"><span>Over a minute</span></label>
+      </div>
+      <button id="singleMode" class="textlink" type="button">Check one video instead</button>
+    </div>
 
     <p id="resume" class="resume" hidden><span id="resumeWhat"></span> <button id="resumeBtn" class="textlink" type="button">Pick up where you left off</button></p>
 
@@ -104,6 +114,38 @@
       </section>
     </section>
 
+    <section id="scan" class="account scan" hidden aria-live="polite">
+      <p class="acct-who"><span id="scanName" class="acct-name"></span></p>
+      <p id="scanMeta" class="meta"></p>
+      <p id="scanHeadline" class="headline"></p>
+      <p id="scanLine" class="prediction"></p>
+      <div id="scanBars">
+        <div class="meter" role="img" id="scanMeter">
+          <span class="seg ai" id="sAi"></span><span class="seg assisted" id="sAs"></span><span class="seg human" id="sHu"></span>
+        </div>
+        <ul class="split">
+          <li><i class="sw ai"></i>AI <b id="sPAi"></b></li>
+          <li><i class="sw assisted"></i>AI-assisted <b id="sPAs"></b></li>
+          <li><i class="sw human"></i>Human <b id="sPHu"></b></li>
+        </ul>
+      </div>
+      <p class="actions">
+        <button id="scanShare" type="button" class="textlink" hidden>Share this scan</button>
+        <a id="scanAcct" class="textlink" hidden>Every checked reel from this account →</a>
+      </p>
+      <section id="scanLengths" class="rows-wrap" hidden aria-labelledby="len-h">
+        <div class="script-head"><h2 id="len-h">By length</h2></div>
+        <table class="lengths">
+          <thead><tr><th scope="col">Length</th><th scope="col">Videos</th><th scope="col">Avg AI</th><th scope="col">Flagged AI</th></tr></thead>
+          <tbody id="lenBody"></tbody>
+        </table>
+      </section>
+      <section class="rows-wrap" aria-labelledby="scan-h">
+        <div class="script-head"><h2 id="scan-h">Videos</h2></div>
+        <ul id="scanList" class="rows"></ul>
+      </section>
+    </section>
+
     <section id="recent" class="recent" hidden aria-labelledby="recent-h">
       <div class="script-head">
         <h2 id="recent-h">Your recent checks</h2>
@@ -116,6 +158,6 @@
   <footer>
     <p>The speech is transcribed with Whisper and the words go to <a href="https://www.pangram.com" target="_blank" rel="noopener">Pangram</a>, which judges the writing. It needs about 50 words to be reliable.</p>
   </footer>
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

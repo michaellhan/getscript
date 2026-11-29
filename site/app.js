@@ -5,6 +5,8 @@ const form = $("form"), link = $("link"), go = $("go"), file = $("file"), drop =
 let current = null;   // { text, words, meta }
 let shareUrl = null;  // the saved-check link (?r=<id>) once a verdict is in
 let stepTimer = 0;
+let scanMode = false; // the box takes an account (@handle) instead of one video
+let scanning = false;
 
 /* ---------- small helpers ---------- */
 
@@ -22,7 +24,7 @@ function progress(to, secs) {
 function busy(on) {
   document.body.classList.toggle("busy", on);
   go.disabled = on; link.disabled = on;
-  go.textContent = on ? "Checking…" : "Check";
+  go.textContent = on ? (scanning ? "Scanning…" : "Checking…") : (scanMode ? "Scan" : "Check");
   if (on) {
     $("samples").hidden = true;
     progress(0, 0);
@@ -100,7 +102,7 @@ function fmtDur(s) {
 /* ---------- rendering ---------- */
 
 function clearResult() {
-  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict", "acctLink", "account"]) $(id).hidden = true;
+  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict", "acctLink", "account", "scan"]) $(id).hidden = true;
   $("script").hidden = false;
 }
 
@@ -316,14 +318,14 @@ function checkFile(f) {
 
 /* ---------- wiring ---------- */
 
-form.addEventListener("submit", (e) => { e.preventDefault(); checkLink(link.value); });
+form.addEventListener("submit", (e) => { e.preventDefault(); submit(link.value); });
 file.addEventListener("change", () => { checkFile(file.files[0]); file.value = ""; });
 
 // Pasting a reel link into the empty box starts the check straight away.
 const looksLikePost = (s) => /^(https?:\/\/)?([\w-]+\.)*(instagram\.com|tiktok\.com)\//i.test(s.trim());
 link.addEventListener("paste", (e) => {
   const t = (e.clipboardData?.getData("text") || "").trim();
-  if (!link.value.trim() && looksLikePost(t)) { e.preventDefault(); checkLink(t); }
+  if (!link.value.trim() && (looksLikePost(t) || (scanMode && t))) { e.preventDefault(); submit(t); }
 });
 
 // Drag a video (or a link) anywhere onto the page.
@@ -338,7 +340,7 @@ document.addEventListener("drop", (e) => {
   const f = e.dataTransfer.files?.[0];
   if (f) return checkFile(f);
   const txt = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
-  if (txt) checkLink(txt);
+  if (txt) submit(txt);
 });
 
 // A Paste button inside the empty field, where the browser allows reading the clipboard.
@@ -348,7 +350,7 @@ link.addEventListener("input", () => { syncPaste(); if ($("status").classList.co
 $("pasteBtn").addEventListener("click", async () => {
   try {
     const t = (await navigator.clipboard.readText()).trim();
-    if (t) checkLink(t); else link.focus();
+    if (t) submit(t); else link.focus();
   } catch { link.focus(); }
 });
 syncPaste();
@@ -474,6 +476,7 @@ async function openAccount(key) {
 function renderAccount(a) {
   const t = a.totals, n = t.reels;
   $("result").hidden = true;
+  $("scan").hidden = true;
   $("account").hidden = false;
   document.title = `${displayName(a)} · Script check`;
 
@@ -566,7 +569,7 @@ function renderRecent() {
   for (const x of list) {
     const li = document.createElement("li");
     const a = document.createElement("a");
-    a.href = `?r=${x.id}`;
+    a.href = x.href || `?r=${x.id}`;
     const dot = document.createElement("i");
     dot.className = "sw " + (x.tone || "none");
     const name = document.createElement("span");
@@ -610,6 +613,214 @@ async function openSaved(id) {
   }
 }
 
+/* ---------- account scans (?s=<id>) ---------- */
+
+// What the box holds decides what happens: an @handle, a profile link or several links scan an
+// account; one video link checks that video.
+const PROFILE_RE = /^(https?:\/\/)?(www\.|m\.)?(tiktok\.com\/@[\w.]+|instagram\.com\/(?!(p|reels?|tv|stories|explore|share)\/)[\w.]+)\/?([?#].*)?$/i;
+function isScanInput(v) {
+  v = v.trim();
+  if ((v.match(/https?:\/\//gi) || []).length >= 2) return true;
+  if (PROFILE_RE.test(v)) return true;
+  return /^@[\w.]{1,30}$/.test(v) || (scanMode && /^[\w.]{1,30}$/.test(v));
+}
+
+function submit(v) {
+  v = (v || "").trim();
+  if (v && isScanInput(v)) return startScan(v);
+  if (scanMode && !v) { link.focus(); status("Type a TikTok @handle, or paste a profile link.", true); return; }
+  checkLink(v);
+}
+
+function setScanMode(on) {
+  scanMode = on;
+  $("scanOpts").hidden = !on;
+  link.placeholder = on ? "TikTok @handle or profile link" : "Paste a reel or TikTok link";
+  link.setAttribute("aria-label", on ? "TikTok handle or profile link" : "Reel or TikTok link");
+  go.textContent = on ? "Scan" : "Check";
+  if ($("status").classList.contains("err")) status("");
+}
+$("scanMode").addEventListener("click", () => { setScanMode(true); link.focus(); });
+$("singleMode").addEventListener("click", () => { setScanMode(false); link.focus(); });
+
+const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
+const SCAN_STATE = { queued: "Waiting", fetching: "Getting the audio…", judging: "Asking Pangram…" };
+let scanPoll = 0;
+
+async function startScan(v) {
+  if (!scanMode) setScanMode(true);
+  link.value = v; syncPaste();
+  $("resume").hidden = true;
+  shareUrl = null;
+  scanning = true;
+  busy(true);
+  $("result").hidden = true; $("account").hidden = true;
+  status("Starting the scan…");
+  progress(8, 4);
+  try {
+    const s = await post("/scan", { input: v, min: minLen() });
+    followScan(s);
+  } catch (e) {
+    scanning = false;
+    busy(false);
+    status(e.message, true);
+  }
+}
+
+async function openScan(id) {
+  scanning = true;
+  busy(true);
+  status("Opening the scan…");
+  try { followScan(await getJSON(`/scan/${encodeURIComponent(id)}`)); }
+  catch (e) { scanning = false; busy(false); status(e.message, true); }
+}
+
+// Show the scan and keep it fresh until it's finished. It runs on the server, so closing this page
+// loses nothing: opening the same ?s= link later shows where it got to.
+function followScan(s) {
+  clearTimeout(scanPoll);
+  const url = new URL(location.href);
+  url.search = "";
+  url.searchParams.set("s", s.id);
+  history.replaceState(null, "", url);
+  shareUrl = url.href;
+  renderScan(s);
+  const running = s.status === "listing" || s.status === "running";
+  if (running) {
+    const r = s.report, tried = s.items.filter((i) => i.state !== "queued" && i.state !== "fetching" && i.state !== "judging").length;
+    status(s.status === "listing" ? "Finding their newest videos…" : `Checked ${r.n} of ${s.target}${tried > r.n ? ` (${tried - r.n} skipped)` : ""}…`);
+    progress(Math.max(10, Math.min(95, 10 + (r.n / s.target) * 85)), 3);
+    let misses = 0;
+    const tick = async () => {
+      try { followScan(await getJSON(`/scan/${encodeURIComponent(s.id)}`)); misses = 0; }
+      catch (e) {
+        if (++misses > 8) { scanning = false; busy(false); status("Lost touch with the server. Reload to see where the scan got to.", true); return; }
+        scanPoll = setTimeout(tick, 4000);
+      }
+    };
+    scanPoll = setTimeout(tick, 2500);
+    return;
+  }
+  scanning = false;
+  busy(false);
+  status(""); // the scan section itself says how it ended
+  if (s.status === "done" && s.report.n) rememberScan(s);
+}
+
+function scanWho(s) {
+  return s.name || (s.username ? "@" + s.username : "Pasted links");
+}
+
+function renderScan(s) {
+  const r = s.report;
+  const running = s.status === "listing" || s.status === "running";
+  $("result").hidden = true; $("account").hidden = true; $("samples").hidden = true;
+  $("scan").hidden = false;
+  document.title = `${scanWho(s)} · Script check`;
+  $("scanName").textContent = scanWho(s);
+
+  const meta = $("scanMeta");
+  meta.textContent = "";
+  const bits = [];
+  if (s.username && s.name) bits.push("@" + s.username);
+  if (s.platform) bits.push(s.platform === "tiktok" ? "TikTok" : "Instagram");
+  if (s.min) bits.push(s.min >= 60 ? "videos over a minute" : `videos ${s.min}s or longer`);
+  bits.push(`scanned ${new Date(s.created).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`);
+  if (s.profile_url) {
+    const l = document.createElement("a");
+    l.href = s.profile_url; l.target = "_blank"; l.rel = "noopener"; l.textContent = "profile ↗";
+    bits.push(l);
+  }
+  bits.forEach((b, i) => { if (i) meta.append(" · "); meta.append(b); });
+
+  const head = $("scanHeadline"), line = $("scanLine");
+  $("scanBars").hidden = !r.n;
+  if (s.status === "error") {
+    head.textContent = "Couldn't scan this account"; head.className = "headline quiet";
+    line.textContent = s.message || "";
+  } else if (!r.n) {
+    head.textContent = running ? "Scanning…" : "Nothing to judge";
+    head.className = "headline quiet" + (running ? " wait" : "");
+    line.textContent = running
+      ? (s.status === "listing" ? "Finding their newest videos." : "Getting each video's audio, transcribing it, then asking Pangram. This takes a few minutes; you can leave and come back to this link.")
+      : (s.halt || "None of these videos had enough speech to judge.");
+  } else {
+    const tone = r.avg_ai >= 0.5 ? "ai" : r.ai || r.mixed || r.avg_ai >= 0.15 ? "mixed" : "human";
+    head.textContent = `${pct(r.avg_ai)} AI on average`;
+    head.className = "headline " + tone;
+    const counts = [r.ai && `${r.ai} flagged as AI`, r.mixed && `${r.mixed} mixed`, r.human && `${r.human} human`].filter(Boolean).join(", ");
+    line.textContent = `${running ? "So far, across" : "Across"} ${plural(r.n, "video", "videos")}, Pangram rated ${pct(r.avg_ai)} of the writing AI-generated on average` +
+      (r.avg_assisted >= 0.005 ? ` and ${pct(r.avg_assisted)} AI-assisted` : "") + `. ${counts}.` +
+      (s.halt ? ` Stopped early: ${s.halt}` : "");
+    for (const id of ["sAi", "sAs", "sHu"]) if (!running) $(id).style.width = "0";
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      $("sAi").style.width = pct(r.avg_ai); $("sAs").style.width = pct(r.avg_assisted); $("sHu").style.width = pct(r.avg_human);
+    }));
+    $("sPAi").textContent = pct(r.avg_ai); $("sPAs").textContent = pct(r.avg_assisted); $("sPHu").textContent = pct(r.avg_human);
+    $("scanMeter").setAttribute("aria-label", `Average: AI ${pct(r.avg_ai)}, AI-assisted ${pct(r.avg_assisted)}, human ${pct(r.avg_human)}`);
+  }
+
+  $("scanShare").hidden = running || !r.n;
+  const acct = $("scanAcct");
+  acct.hidden = !s.account || running;
+  if (s.account) acct.href = `?a=${s.account}`;
+
+  // By length: only worth a table when the videos fall into more than one bucket.
+  const lens = r.lengths || [];
+  $("scanLengths").hidden = lens.length < 2;
+  const tb = $("lenBody");
+  tb.textContent = "";
+  for (const b of lens) {
+    const tr = document.createElement("tr");
+    for (const v of [b.label, b.n, pct(b.avg_ai), `${b.ai} of ${b.n}`]) {
+      const td = document.createElement("td"); td.textContent = v; tr.append(td);
+    }
+    tb.append(tr);
+  }
+
+  const ul = $("scanList");
+  ul.textContent = "";
+  for (const it of s.items || []) {
+    const li = document.createElement("li");
+    const done = it.state === "done" && it.verdict;
+    const a = document.createElement("a");
+    if (done) a.href = `?r=${it.verdict.id}`;
+    else { a.href = it.url; a.target = "_blank"; a.rel = "noopener"; li.className = "pending"; }
+    const tone = done ? toneOf(it.verdict.short, it.verdict.headline) : "";
+    const dot = document.createElement("i"); dot.className = "sw " + (tone || "none");
+    const name = document.createElement("span"); name.className = "r-title";
+    name.textContent = it.title || "Video";
+    const verdict = document.createElement("span");
+    verdict.className = "r-verdict " + (done ? tone : "wait");
+    verdict.textContent = done ? it.verdict.headline || it.verdict.short || "" : SCAN_STATE[it.state] || it.note || "Skipped";
+    if (!done && it.note) verdict.title = it.note;
+    const right = document.createElement("span"); right.className = "r-when";
+    right.textContent = done ? `${pct(it.verdict.ai)} AI` : fmtDur(it.duration);
+    if (done && it.duration) right.title = fmtDur(it.duration);
+    a.append(dot, name, verdict, right);
+    li.append(a);
+    ul.append(li);
+  }
+}
+
+$("scanShare").addEventListener("click", async () => {
+  if (!shareUrl) return;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: "Script check", url: shareUrl }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  flash($("scanShare"), (await copy(shareUrl)) ? "Link copied" : "Couldn't copy", "Share this scan");
+});
+
+function rememberScan(s) {
+  const r = s.report;
+  const tone = r.avg_ai >= 0.5 ? "ai" : r.ai || r.mixed || r.avg_ai >= 0.15 ? "mixed" : "human";
+  const item = { id: "s:" + s.id, href: `?s=${s.id}`, at: Date.now(), title: `${scanWho(s)} (${plural(r.n, "video", "videos")})`,
+    headline: `${pct(r.avg_ai)} AI avg`, tone };
+  const list = [item, ...loadRecent().filter((x) => x.id !== item.id)].slice(0, 12);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
+  renderRecent();
+}
+
 /* ---------- sample accounts (landing page only) ---------- */
 
 async function renderSamples() {
@@ -617,7 +828,7 @@ async function renderSamples() {
   try { data = await (await fetch("samples.json?v=1")).json(); } catch { return; }
   const list = (data.accounts || []).filter((a) => a.reels > 0)
     .sort((x, y) => y.avg_ai - x.avg_ai || y.ai - x.ai);
-  if (!list.length || document.body.classList.contains("busy") || !$("result").hidden || !$("account").hidden) return;
+  if (!list.length || document.body.classList.contains("busy") || !$("result").hidden || !$("account").hidden || !$("scan").hidden) return;
   const ul = $("sampleList");
   ul.textContent = "";
   for (const a of list) {
@@ -656,7 +867,8 @@ async function renderSamples() {
 
 renderRecent();
 const params = new URLSearchParams(location.search);
-if (params.get("a")) openAccount(params.get("a"));
+if (params.get("s")) openScan(params.get("s"));
+else if (params.get("a")) openAccount(params.get("a"));
 else if (params.get("r")) openSaved(params.get("r"));
 else if (params.get("u")) {
   // Reloading a link mid-check: reuse the saved transcript if there is one, else rejoin the job.

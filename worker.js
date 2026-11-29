@@ -6,6 +6,9 @@
 //   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
 //   GET  /scriptcheck/api/job/<id>            -> progress of a link check started by /transcribe
 //   GET  /scriptcheck/api/account/<platform>/<id> -> every checked reel by one account, with totals
+//   POST /scriptcheck/api/scan      {input, min?} -> scan an account's 10 newest videos (TikTok @handle or
+//                                    profile link, or several pasted reel links); returns the scan
+//   GET  /scriptcheck/api/scan/<id>              -> a scan's progress and report (what ?s=<id> opens)
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
 // hash (p:, so the same words never cost a second Pangram call), saved checks (r:) and share links
@@ -66,6 +69,7 @@ export default {
     if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
     if (request.method === "GET" && path.startsWith("/account/")) return getAccount(env, path.slice(9));
     if (request.method === "GET" && path.startsWith("/job/")) return getJob(env, decodeURIComponent(path.slice(5)));
+    if (request.method === "GET" && path.startsWith("/scan/")) return getScan(env, decodeURIComponent(path.slice(6)));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
     // Owner's batch runs (the sample accounts) send ADMIN_TOKEN and skip the visitor limits.
     const admin = Boolean(env.ADMIN_TOKEN) && request.headers.get("x-admin-token") === env.ADMIN_TOKEN;
@@ -74,6 +78,7 @@ export default {
       if (path === "/transcribe") return await transcribeLink(request, env, ctx, ip);
       if (path === "/upload") return await transcribeUpload(request, env, ip);
       if (path === "/check") return await check(request, env, ctx, ip);
+      if (path === "/scan") return await startScan(request, env, ip);
       return oops(404, "not_found", "No such endpoint.");
     } catch (e) {
       console.error(e);
@@ -363,32 +368,49 @@ async function check(request, env, ctx, ip) {
   const { text: raw, ref } = await request.json().catch(() => ({}));
   const { text, hash, truncated } = await judgeable(raw);
   if (!text) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
-  const hit = await env.RESULTS.get(`p:${hash}`, "json");
-  if (hit) return json({ ...hit, id: await saveCheck(env, ref, text, hash, hit), cached: true });
+  try {
+    const v = await pangramVerdict(env, text, hash, truncated, ip);
+    const { cached, ...out } = v;
+    return json({ ...out, id: await saveCheck(env, ref, text, hash, out), ...(cached ? { cached } : {}) });
+  } catch (e) {
+    if (e.status) return oops(e.status, e.code, e.message);
+    throw e;
+  }
+}
 
+const fail = (status, code, message) => Object.assign(new Error(message), { status, code });
+
+// Pangram's verdict on these words: from the cache (p:) when they were judged before, otherwise a paid
+// call, counted against the limits. Throws {status, code, message} when it can't answer.
+// opts.scan: a step of an account scan, which counts toward the daily cap but not the per-IP hour.
+async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
+  const hit = await env.RESULTS.get(`p:${hash}`, "json");
+  if (hit) return { ...hit, cached: true };
   const headers = { "x-api-key": env.PANGRAM_API_KEY, "Content-Type": "application/json" };
   // A Pangram task already submitted for these words (the visitor left or it timed out) is picked
   // back up instead of paid for again.
   let task_id = await env.RESULTS.get(`pt:${hash}`);
   if (!task_id) {
-    if (ip !== ADMIN && !(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
-    const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
-    if (!gate.ok) return limited(gate);
+    if (!opts.scan && ip !== ADMIN && !(await env.CHECK_LIMITER.limit({ key: ip })).success) throw rateFail({});
+    const gate = opts.scan
+      ? await allow(env, ip === ADMIN ? ADMIN : "scan", "check", 100000, Number(env.CHECKS_PER_DAY || 150))
+      : await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
+    if (!gate.ok) throw rateFail(gate);
     const sub = await fetch(`${PANGRAM}/task`, {
       method: "POST", headers,
       body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
     });
-    if (!sub.ok) return pangramError(sub);
+    if (!sub.ok) throw await pangramError(sub);
     ({ task_id } = await sub.json());
     await env.RESULTS.put(`pt:${hash}`, task_id, { expirationTtl: 86400 });
   }
   const started = Date.now();
   while (Date.now() - started < 60e3) {
     const poll = await fetch(`${PANGRAM}/task/${task_id}`, { headers });
-    if (poll.status === 404) { await env.RESULTS.delete(`pt:${hash}`); return oops(503, "pangram_lost", "Pangram lost that request. Try again."); }
-    if (!poll.ok) return pangramError(poll);
+    if (poll.status === 404) { await env.RESULTS.delete(`pt:${hash}`); throw fail(503, "pangram_lost", "Pangram lost that request. Try again."); }
+    if (!poll.ok) throw await pangramError(poll);
     const r = await poll.json();
-    if (r.stage === "STAGE_FAILED") { await env.RESULTS.delete(`pt:${hash}`); return oops(422, "pangram_failed", r.headline || "Pangram couldn't analyse this text."); }
+    if (r.stage === "STAGE_FAILED") { await env.RESULTS.delete(`pt:${hash}`); throw fail(422, "pangram_failed", r.headline || "Pangram couldn't analyse this text."); }
     if (r.stage === "STAGE_SUCCESS" || typeof r.fraction_ai === "number") {
       const out = {
         headline: r.headline, prediction: r.prediction, prediction_short: r.prediction_short,
@@ -400,11 +422,17 @@ async function check(request, env, ctx, ip) {
         })),
       };
       await env.RESULTS.put(`p:${hash}`, JSON.stringify(out));
-      return json({ ...out, id: await saveCheck(env, ref, text, hash, out) });
+      return out;
     }
     await new Promise((r) => setTimeout(r, 1200));
   }
-  return oops(504, "pangram_timeout", "Pangram is still working on it. Try again in a moment; it'll pick up the same request.");
+  throw fail(504, "pangram_timeout", "Pangram is still working on it. Try again in a moment; it'll pick up the same request.");
+}
+
+function rateFail(r) {
+  return r.why === "day"
+    ? fail(429, "daily_cap", "The checker hit its daily limit. It resets at midnight UTC.")
+    : fail(429, "rate_limited", "That's a lot of checks. Give it a bit and try again.");
 }
 
 async function pangramError(res) {
@@ -414,7 +442,7 @@ async function pangramError(res) {
     429: ["rate_limited", "Pangram is rate-limiting us. Try again in a minute."],
   }[res.status] || ["pangram_error", `Pangram returned an error (${res.status}).`];
   console.error("pangram", res.status, (await res.text()).slice(0, 300));
-  return oops(res.status === 401 || res.status === 402 ? 503 : 502, why[0], why[1]);
+  return fail(res.status === 401 || res.status === 402 ? 503 : 502, why[0], why[1]);
 }
 
 // A saved check: the verdict Pangram actually gave, the words it judged and, when the client names a
@@ -551,4 +579,229 @@ async function getResult(env, id) {
   const r = await env.RESULTS.get(`r:${id}`);
   if (!r) return oops(404, "not_found", "That saved check doesn't exist (or the link is mistyped).");
   return new Response(r, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
+}
+
+/* ---------- account scans ---------- */
+
+// A scan lists an account's newest videos and checks them one after another (two at a time) in a
+// Durable Object driven by its alarm, so it finishes even if the visitor leaves. Transcripts and
+// verdicts go through the same caches as single checks, so videos checked before cost nothing.
+// Scan ids are readable and per day: tiktok-<user>-<min seconds>-<yyyymmdd>, or links-<hash> for a
+// pasted list of links (Instagram, whose profiles can't be listed without a login).
+const SCAN_TARGET = 10;       // verdicts wanted
+const SCAN_MAX_TRIES = 16;    // videos tried at most (some have no speech, or are too long)
+const SCAN_PARALLEL = 2;
+const SCAN_ID = /^(tiktok|instagram)-[\w.]{1,30}-\d{1,3}-\d{8}$|^links-[0-9a-f]{12}$/;
+
+function profileOf(raw) {
+  const s = String(raw || "").trim();
+  let m = s.match(/^(?:https?:\/\/)?(?:www\.|m\.)?tiktok\.com\/@([\w.]{1,30})\/?(?:[?#].*)?$/i);
+  if (m) return { platform: "tiktok", username: m[1].toLowerCase() };
+  m = s.match(/^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/([\w.]{1,30})\/?(?:[?#].*)?$/i);
+  if (m && !/^(p|reels?|tv|stories|explore|accounts|share|direct)$/i.test(m[1]))
+    return { platform: "instagram", username: m[1].toLowerCase() };
+  return null;
+}
+
+async function startScan(request, env, ip) {
+  if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected, so accounts can't be scanned right now.");
+  const body = await request.json().catch(() => ({}));
+  const input = String(body.input || "").trim();
+  const min = [0, 30, 60].includes(Number(body.min)) ? Number(body.min) : 0;
+  const links = [...new Set((input.match(/https?:\/\/\S+?(?=https?:\/\/|\s|$)/gi) || [])
+    .map((l) => l.replace(/^http:/, "https:").replace(/[),.]+$/, "")).filter((l) => okHost(l) && !profileOf(l)))];
+
+  let init;
+  if (links.length >= 2) {
+    const list = links.slice(0, SCAN_MAX_TRIES);
+    init = { id: "links-" + (await sha256(list.join(" "))).slice(0, 12), links: list, min: 0 };
+  } else {
+    let who = profileOf(input);
+    if (!who) {
+      const h = input.replace(/^@/, "");
+      if (!/^[\w.]{1,30}$/.test(h)) return oops(400, "bad_handle", "Type a TikTok @handle, or paste a profile link.");
+      who = { platform: body.platform === "instagram" ? "instagram" : "tiktok", username: h.toLowerCase() };
+    }
+    if (who.platform === "instagram")
+      return oops(422, "ig_profiles", "Instagram won't list an account's reels without a login. Paste several of their reel links into the box instead, and they'll be checked together.");
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    init = { id: `${who.platform}-${who.username}-${min}-${day}`, ...who, min };
+  }
+
+  const stub = env.SCANS.get(env.SCANS.idFromName(init.id));
+  let scan = await (await stub.fetch("https://scan/")).json();
+  if (scan.status !== "none" && scan.status !== "error") return json(scanView(scan));
+  if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
+  const gate = await allow(env, ip, "scan", Number(env.SCANS_PER_HOUR || 3));
+  if (!gate.ok) return oops(429, "rate_limited", "That's a lot of scans. Give it an hour and try again.");
+  scan = await (await stub.fetch("https://scan/", { method: "POST", body: JSON.stringify({ ...init, admin: ip === ADMIN }) })).json();
+  return json(scanView(scan));
+}
+
+async function getScan(env, id) {
+  if (!SCAN_ID.test(id)) return oops(404, "not_found", "No such scan.");
+  const scan = await (await env.SCANS.get(env.SCANS.idFromName(id)).fetch("https://scan/")).json();
+  if (scan.status === "none") return oops(404, "not_found", "That scan doesn't exist (or the link is mistyped).");
+  return json(scanView(scan));
+}
+
+// The scan plus its report: averages over the judged videos, overall and by length.
+function scanView(s) {
+  if (s.status === "none") return s;
+  const done = (s.items || []).filter((i) => i.state === "done" && i.verdict);
+  const cls = (i) => verdictClass(i.verdict.headline, i.verdict.short);
+  const summarize = (list) => ({
+    n: list.length,
+    ai: list.filter((i) => cls(i) === "ai").length,
+    mixed: list.filter((i) => cls(i) === "mixed").length,
+    human: list.filter((i) => cls(i) === "human").length,
+    avg_ai: list.length ? list.reduce((t, i) => t + (i.verdict.ai || 0), 0) / list.length : 0,
+    avg_assisted: list.length ? list.reduce((t, i) => t + (i.verdict.assisted || 0), 0) / list.length : 0,
+    avg_human: list.length ? list.reduce((t, i) => t + (i.verdict.human || 0), 0) / list.length : 0,
+  });
+  const lengths = [["Under 30 seconds", 0, 30], ["30 to 60 seconds", 30, 60], ["Over a minute", 60, Infinity]]
+    .map(([label, lo, hi]) => ({ label, ...summarize(done.filter((i) => i.duration >= lo && i.duration < hi)) }))
+    .filter((b) => b.n);
+  const { admin, links, ...rest } = s;
+  return {
+    ...rest,
+    profile_url: profileUrl(s.platform, s.username),
+    target: SCAN_TARGET,
+    report: { ...summarize(done), lengths },
+  };
+}
+
+async function listProfile(env, platform, username) {
+  const fetcher = getContainer(env.FETCHER);
+  await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
+  const res = await fetcher.fetch(new Request("http://fetcher/list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ platform, username, limit: 30 }),
+  }));
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos.");
+  return body.posts || [];
+}
+
+// Errors that end the whole scan rather than just one video.
+const SCAN_HALT = new Set(["daily_cap", "no_credits", "no_key"]);
+
+async function scanItem(env, scan, it, save) {
+  try {
+    const key = await resolveKey(env, it.url);
+    let t = key ? await env.RESULTS.get(`t:${key}`, "json") : null;
+    let ref = key;
+    if (!t) {
+      t = await runTranscription(env, it.url, key, async () => {});
+      ref = t.ref;
+    }
+    const m = t.meta || {};
+    it.ref = ref;
+    it.duration = it.duration || m.duration || t.duration || null;
+    it.title = it.title || String(m.caption || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    if (m.url) it.url = m.url;
+    it.words = t.words || 0;
+    if (!scan.account && accountKey(m)) {
+      scan.account = accountKey(m);
+      scan.platform = scan.platform || m.platform;
+      scan.username = scan.username || m.username || (m.platform === "tiktok" ? m.uploader : null);
+    }
+    if (!scan.name && creatorName(m)) scan.name = creatorName(m);
+    const { text, hash, truncated } = await judgeable(t.text);
+    if (!text) { it.state = "skipped"; it.note = it.words ? "Too little speech to judge" : "No speech"; return; }
+    it.state = "judging";
+    await save();
+    const { cached, ...v } = await pangramVerdict(env, text, hash, truncated, scan.admin ? ADMIN : "scan", { scan: true });
+    const id = await saveCheck(env, ref, text, hash, v);
+    it.verdict = {
+      id, headline: v.headline || null, short: v.prediction_short || null,
+      ai: v.fraction_ai ?? null, assisted: v.fraction_ai_assisted ?? null, human: v.fraction_human ?? null,
+    };
+    it.state = "done";
+  } catch (e) {
+    console.error("scan item", it.url, e.code, e.message);
+    it.state = e.code === "no_audio" ? "skipped" : "error";
+    it.code = e.code || "internal";
+    it.note = e.message || "Something broke on this one.";
+    if (SCAN_HALT.has(e.code)) scan.halt = e.message;
+  }
+}
+
+export class Scans extends DurableObject {
+  async fetch(request) {
+    const now = Date.now();
+    let scan = await this.ctx.storage.get("scan");
+    if (request.method === "POST") {
+      const init = await request.json();
+      if (scan && scan.status !== "error") return Response.json(scan);
+      scan = {
+        ...init,
+        status: init.links ? "running" : "listing",
+        items: (init.links || []).map((url) => ({ url, state: "queued" })),
+        created: now, updated: now,
+      };
+      await this.ctx.storage.put("scan", scan);
+      await this.ctx.storage.setAlarm(now);
+      return Response.json(scan);
+    }
+    if (!scan) return Response.json({ status: "none" });
+    // A scan whose alarm died (a deploy restarts Durable Objects) picks up again when looked at.
+    if ((scan.status === "listing" || scan.status === "running") && now - scan.updated > 5 * 60e3) {
+      for (const it of scan.items) if (it.state === "fetching" || it.state === "judging") it.state = "queued";
+      scan.updated = now;
+      await this.ctx.storage.put("scan", scan);
+      await this.ctx.storage.setAlarm(now);
+    }
+    return Response.json(scan);
+  }
+
+  async alarm() {
+    const scan = await this.ctx.storage.get("scan");
+    if (!scan || (scan.status !== "listing" && scan.status !== "running")) return;
+    const save = async () => { scan.updated = Date.now(); await this.ctx.storage.put("scan", scan); };
+    const beat = setInterval(() => save().catch(() => {}), 30e3);
+    const finish = () => {
+      scan.items = scan.items.filter((i) => i.state !== "queued");
+      scan.status = "done";
+      scan.finished = Date.now();
+    };
+    try {
+      if (scan.status === "listing") {
+        const posts = await listProfile(this.env, scan.platform, scan.username);
+        const picks = posts
+          .filter((p) => !scan.min || !p.duration || p.duration >= scan.min)
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        scan.found = posts.length;
+        scan.items = picks.slice(0, SCAN_MAX_TRIES).map((p) => ({
+          url: p.url, duration: p.duration || null, title: p.title || "", timestamp: p.timestamp || null, state: "queued",
+        }));
+        if (scan.items.length) scan.status = "running";
+        else Object.assign(scan, {
+          status: "error", error: "no_videos",
+          message: posts.length ? `None of @${scan.username}'s recent videos are ${scan.min} seconds or longer.` : `@${scan.username} has no videos to check.`,
+        });
+        await save();
+        if (scan.status === "running") await this.ctx.storage.setAlarm(Date.now());
+        return;
+      }
+      const judged = () => scan.items.filter((i) => i.state === "done").length;
+      const need = SCAN_TARGET - judged();
+      const batch = need > 0 ? scan.items.filter((i) => i.state === "queued").slice(0, Math.min(SCAN_PARALLEL, need)) : [];
+      if (batch.length) {
+        for (const it of batch) it.state = "fetching";
+        await save();
+        await Promise.all(batch.map((it) => scanItem(this.env, scan, it, save)));
+      }
+      if (scan.halt || judged() >= SCAN_TARGET || !scan.items.some((i) => i.state === "queued")) finish();
+      else await this.ctx.storage.setAlarm(Date.now() + 200);
+      await save();
+    } catch (e) {
+      console.error("scan", scan.id, e);
+      Object.assign(scan, { status: "error", error: e.code || "internal", message: e.message || "The scan broke. Try again." });
+      await save();
+    } finally {
+      clearInterval(beat);
+    }
+  }
 }
