@@ -60,24 +60,36 @@ AUDIO = DATA / "audio"
 
 
 def cmd_fetch(args):
+    """Download each item's audio, skipping posts under --min-views (yt-dlp --match-filter, nothing downloaded)."""
+    import subprocess
     AUDIO.mkdir(parents=True, exist_ok=True)
     todo = [i for i in load(Path(args.items)) if i.get("url")
             and not list(AUDIO.glob(f"{i['id']}.*"))]
-    log(f"{len(todo)} to download")
+    log(f"{len(todo)} to download (min views {args.min_views:,})")
     for n, item in enumerate(todo, 1):
         with tempfile.TemporaryDirectory(prefix="study-") as tmp:
-            try:
-                audio, meta = aicheck.download_audio(item["url"], tmp, args.cookies)
-            except SystemExit:
-                (AUDIO / f"{item['id']}.failed").write_text("")
+            cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "-q", "-f", "bestaudio/best[acodec!=none]",
+                   "-x", "--audio-format", "m4a", "-o", str(Path(tmp) / "audio.%(ext)s"),
+                   "--print-json", "--no-simulate"]
+            if args.min_views:
+                cmd += ["--match-filter", f"view_count>={args.min_views}"]
+            if args.cookies:
+                cmd += ["--cookies-from-browser", args.cookies]
+            p = subprocess.run(cmd + [item["url"]], capture_output=True, text=True, timeout=300)
+            meta = next((json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")), None)
+            files = sorted(Path(tmp).glob("audio.*"))
+            if p.returncode == 0 and meta is None:
+                (AUDIO / f"{item['id']}.lowviews").write_text("")
+                log(f"[{n}/{len(todo)}] {item['id']}: under {args.min_views:,} views, skipped")
+            elif not files or meta is None:
+                (AUDIO / f"{item['id']}.failed").write_text((p.stderr or "")[-300:])
                 log(f"[{n}/{len(todo)}] {item['id']}: download failed")
-                continue
-            dest = AUDIO / f"{item['id']}{audio.suffix}"
-            audio.replace(dest)
-            keep = {k: meta.get(k) for k in ("uploader", "channel", "upload_date", "duration", "view_count")}
-            (AUDIO / f"{item['id']}.json").write_text(json.dumps(keep))
-            log(f"[{n}/{len(todo)}] {item['id']}: {keep.get('duration')}s")
-        time.sleep(random.uniform(2, 5))  # be gentle with the platform
+            else:
+                files[0].replace(AUDIO / f"{item['id']}{files[0].suffix}")
+                keep = {k: meta.get(k) for k in ("uploader", "channel", "upload_date", "duration", "view_count")}
+                (AUDIO / f"{item['id']}.json").write_text(json.dumps(keep))
+                log(f"[{n}/{len(todo)}] {item['id']}: {keep.get('duration')}s, {keep.get('view_count')} views")
+        time.sleep(random.uniform(1.5, 4))  # be gentle with the platform
 
 
 # ---------- transcribe ----------
@@ -92,6 +104,8 @@ def cmd_transcribe(args):
     # Whisper runs on the Mac mini (cli/remote_whisper.py), model loaded once for the batch; locally if it's away.
     import remote_whisper
     worker = remote_whisper.Worker(aicheck.WHISPER_MODEL, heavy=True).start()
+    if not worker and args.remote_only:
+        sys.exit("Mac mini not reachable and --remote-only is set: not transcribing here")
 
     def tx(audio):
         nonlocal worker
@@ -99,9 +113,11 @@ def cmd_transcribe(args):
             try:
                 return worker.transcribe(audio)
             except OSError as e:
-                log(f"{e}; transcribing the rest here")
                 worker.close()
                 worker = None
+                if args.remote_only:
+                    raise SystemExit(f"{e}; stopping (--remote-only)")
+                log(f"{e}; transcribing the rest here")
         return aicheck.transcribe_inprocess(audio)
 
     try:
@@ -112,10 +128,23 @@ def cmd_transcribe(args):
 
 
 def _transcribe_items(todo, args, tx):
+    import subprocess
+
+    def trimmed(src, tmp):
+        """First --max-seconds of the audio as small 16 kHz mono MP3 (only the first 150 words get checked)."""
+        if not args.max_seconds:
+            return src
+        dst = Path(tmp) / "clip.mp3"
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(src), "-t", str(args.max_seconds),
+                        "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", str(dst)], check=True, timeout=120)
+        return dst
+
     for n, item in enumerate(todo, 1):
         row = {k: item[k] for k in ("id", "group", "category") if k in item}
         row.update({k: item[k] for k in ("url", "note") if k in item})
-        local = [p for p in AUDIO.glob(f"{item['id']}.*") if p.suffix not in (".json", ".failed")]
+        local = [p for p in AUDIO.glob(f"{item['id']}.*") if p.suffix not in (".json", ".failed", ".lowviews")]
+        if list(AUDIO.glob(f"{item['id']}.lowviews")):
+            continue  # under the view floor: not part of the sample
         try:
             if list(AUDIO.glob(f"{item['id']}.failed")):
                 raise SystemExit
@@ -124,7 +153,10 @@ def _transcribe_items(todo, args, tx):
                 row.update(uploader=meta.get("uploader") or meta.get("channel"),
                            upload_date=meta.get("upload_date"), duration=meta.get("duration"),
                            views=meta.get("view_count"))
-                t = tx(local[0])
+                with tempfile.TemporaryDirectory(prefix="study-") as tmp:
+                    t = tx(trimmed(local[0], tmp))
+                if args.max_seconds:
+                    row["clipped_to"] = args.max_seconds
             elif item.get("audio"):
                 t = tx(item["audio"])
             else:
@@ -178,6 +210,22 @@ def cmd_check(args):
             and not garbled(r.get("text", ""))]
     if args.group:
         rows = [r for r in rows if r["group"] == args.group]
+    if args.min_views:
+        rows = [r for r in rows if (r.get("views") or 0) >= args.min_views]
+    if args.popular_first:
+        rows = popular_order(rows)
+    # One post per creator in the sample: a creator found under several hashtags counts once.
+    by_id = {r["id"]: r for r in load(TRANSCRIPTS)}
+    seen = {(by_id.get(c["id"]) or {}).get("uploader") for c in load(CHECKS) if not c.get("error")} - {None}
+    uniq = []
+    for r in rows:
+        u = r.get("uploader")
+        if u and r["group"] == "current":
+            if u in seen:
+                continue
+            seen.add(u)
+        uniq.append(r)
+    rows = uniq
     log(f"{len(rows)} to check, ${spent:.2f} spent so far, cap ${args.max_dollars:.2f}")
     for n, r in enumerate(rows, 1):
         text = " ".join(r["text"].split()[:WORDS_SENT])
@@ -208,6 +256,26 @@ def cmd_check(args):
         if out.get("error") in ("no_key", "no_credits"):
             log("Pangram can't answer (key or credits); stopping")
             break
+
+
+def popular_order(rows, tiers=(1_000_000, 100_000, 0)):
+    """Most-viewed tier first; inside a tier, take one per hashtag in turn (shuffled), so a spending cap
+    cuts evenly across hashtags instead of finishing some and skipping others."""
+    rng = random.Random(20261129)
+    out = []
+    for i, floor in enumerate(tiers):
+        ceil = tiers[i - 1] if i else float("inf")
+        by_cat = defaultdict(list)
+        for r in rows:
+            if floor <= (r.get("views") or 0) < ceil:
+                by_cat[r.get("category")].append(r)
+        for v in by_cat.values():
+            rng.shuffle(v)
+        while any(by_cat.values()):
+            for c in sorted(by_cat, key=lambda _: rng.random()):
+                if by_cat[c]:
+                    out.append(by_cat[c].pop())
+    return out
 
 
 # ---------- report ----------
@@ -254,9 +322,17 @@ def main():
         t = sub.add_parser(name)
         t.add_argument("items")
         t.add_argument("--cookies", metavar="BROWSER")
+    sub.choices["fetch"].add_argument("--min-views", type=int, default=0, help="skip posts with fewer views")
+    sub.choices["transcribe"].add_argument("--max-seconds", type=int, default=0,
+                                           help="transcribe only the first N seconds")
+    sub.choices["transcribe"].add_argument("--remote-only", action="store_true",
+                                           help="never fall back to Whisper on this Mac")
     c = sub.add_parser("check")
     c.add_argument("--max-dollars", type=float, default=10.0)
     c.add_argument("--group")
+    c.add_argument("--min-views", type=int, default=0)
+    c.add_argument("--popular-first", action="store_true",
+                   help="most-viewed first, rotating through hashtags (so a cap cuts evenly)")
     sub.add_parser("report")
     args = ap.parse_args()
     {"fetch": cmd_fetch, "transcribe": cmd_transcribe, "check": cmd_check,
