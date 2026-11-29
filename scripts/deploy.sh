@@ -47,6 +47,10 @@ deploy_api() {
     docker info >/dev/null 2>&1 || { echo "container/ changed: start Docker for the container build."; exit 1; }
     npx wrangler deploy
     echo "$HASH" > .deployed-container
+    # A fetcher that's awake keeps the old image until it sleeps: stop it so the next request
+    # starts the new one (an in-flight download fails and its check can be retried).
+    [ -s .admin_token ] && curl -s -X POST -H "x-admin-token: $(cat .admin_token)" \
+      https://www.michael-han.com/scriptcheck/api/admin/restart-fetcher && echo " (fetcher restarted)"
   fi
 }
 

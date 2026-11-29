@@ -79,6 +79,13 @@ export default {
       if (path === "/upload") return await transcribeUpload(request, env, ip);
       if (path === "/check") return await check(request, env, ctx, ip);
       if (path === "/scan") return await startScan(request, env, ip);
+      // After a container deploy the running fetcher keeps its old image until it sleeps; the deploy
+      // script calls this so the next request starts the new one.
+      if (path === "/admin/restart-fetcher") {
+        if (!admin) return oops(403, "forbidden", "Owner only.");
+        await getContainer(env.FETCHER).stop();
+        return json({ ok: true });
+      }
       return oops(404, "not_found", "No such endpoint.");
     } catch (e) {
       console.error(e);
@@ -679,9 +686,12 @@ async function listProfile(env, platform, username) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ platform, username, limit: 30 }),
   }));
-  const body = await res.json().catch(() => ({}));
+  const raw = await res.text();
+  let body = {};
+  try { body = JSON.parse(raw); } catch {}
+  if (!res.ok) console.error("list", res.status, raw.slice(0, 300));
   // No JSON error means the container itself didn't answer properly (often mid-update after a deploy).
-  if (!res.ok) throw fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos just now. Try again in a minute.");
+  if (!res.ok) throw Object.assign(fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos just now. Try again in a minute."), { detail: `${res.status} ${raw.slice(0, 200)}` });
   return body.posts || [];
 }
 
@@ -799,7 +809,7 @@ export class Scans extends DurableObject {
       await save();
     } catch (e) {
       console.error("scan", scan.id, e);
-      Object.assign(scan, { status: "error", error: e.code || "internal", message: e.message || "The scan broke. Try again." });
+      Object.assign(scan, { status: "error", error: e.code || "internal", message: e.message || "The scan broke. Try again.", detail: e.detail || String(e).slice(0, 200) });
       await save();
     } finally {
       clearInterval(beat);
