@@ -17,7 +17,8 @@ never edit it there, it is overwritten on every deploy.
   Instagram: Apify's Instagram Reel Scraper, secret `APIFY_TOKEN`, ~5 cents a scan) and check up to 10,
   averaging the verdicts overall and by length.
 - `container/` — yt-dlp + ffmpeg container the Worker calls to fetch audio.
-- `cli/` — `aicheck` (local Whisper + Pangram, uses `cli/.venv`) and `study.py` (the AI-script study).
+- `cli/` — `aicheck` (Whisper on the Mac mini, else local, + Pangram, uses `cli/.venv`) and `study.py` (the
+  AI-script study); `remote_whisper.py` + `remote/` = the Mac mini whisper worker.
 - `samples/` — `run.py` batch-checks sample accounts (owner token in `.admin_token`), `build.py`
   writes `site/samples.json`.
 - `study/` — study inputs and pilot results; `study/data/` (downloaded audio, transcripts) is gitignored.
@@ -42,4 +43,14 @@ credits and counts against the limits).
 
 ## Machine rules
 
-Whisper transcription and `study.py transcribe` are memory-heavy: run them under `heavy`.
+Whisper runs on the Mac mini by default (since 2026-11-29, after this 16 GB MacBook locked up; `study.py
+transcribe` had reached 2.6 GB here): `cli/remote_whisper.py` + `cli/remote/` (worker.py, worker.sh,
+requirements.txt). `study.py transcribe` opens one ssh session to the mini (`mini-lan`, then `mini` over
+Tailscale; user michaelhan) that keeps the model loaded and transcribes each audio file with the same
+`aicheck.transcribe_inprocess` code, under the mini's `heavy` queue; `aicheck` does the same per check (no
+`heavy` unless `AICHECK_HEAVY=1`). Downloads and the Pangram calls stay here. On the mini: venv
+`~/scriptcheck-remote/venv-<hash of cli/remote/requirements.txt>` (built once; keep it in step with
+`cli/.venv`'s mlx versions), Homebrew ffmpeg. `AICHECK_REMOTE` picks hosts (default `mini-lan,mini`; `off` =
+always here). If no host answers, or the connection drops mid-batch, it transcribes here as before, so then run
+`study.py transcribe` under `heavy` (it may still be launched that way; the mini path just leaves the local slot
+idle).

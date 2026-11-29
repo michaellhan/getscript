@@ -2,8 +2,8 @@
 """study: run a batch of reels through scriptcheck for the "how many reel scripts are AI-written" study.
 
   study.py fetch ITEMS.jsonl          download audio only (light; no Whisper)
-  study.py transcribe ITEMS.jsonl     transcribe every item, downloading any not fetched yet (free, local
-                                      Whisper; run under `heavy`)
+  study.py transcribe ITEMS.jsonl     transcribe every item, downloading any not fetched yet (free Whisper,
+                                      on the Mac mini via cli/remote_whisper.py; here under `heavy` if it's away)
   study.py check [--max-dollars 10]   send transcripts straight to Pangram (costs money)
   study.py report                     print rates by group and category
 
@@ -87,6 +87,31 @@ def cmd_transcribe(args):
     done = {r["id"] for r in load(TRANSCRIPTS)}
     todo = [i for i in items if i["id"] not in done]
     log(f"{len(todo)} to transcribe ({len(done)} already done)")
+    if not todo:
+        return
+    # Whisper runs on the Mac mini (cli/remote_whisper.py), model loaded once for the batch; locally if it's away.
+    import remote_whisper
+    worker = remote_whisper.Worker(aicheck.WHISPER_MODEL, heavy=True).start()
+
+    def tx(audio):
+        nonlocal worker
+        if worker:
+            try:
+                return worker.transcribe(audio)
+            except OSError as e:
+                log(f"{e}; transcribing the rest here")
+                worker.close()
+                worker = None
+        return aicheck.transcribe_inprocess(audio)
+
+    try:
+        _transcribe_items(todo, args, tx)
+    finally:
+        if worker:
+            worker.close()
+
+
+def _transcribe_items(todo, args, tx):
     for n, item in enumerate(todo, 1):
         row = {k: item[k] for k in ("id", "group", "category") if k in item}
         row.update({k: item[k] for k in ("url", "note") if k in item})
@@ -99,16 +124,16 @@ def cmd_transcribe(args):
                 row.update(uploader=meta.get("uploader") or meta.get("channel"),
                            upload_date=meta.get("upload_date"), duration=meta.get("duration"),
                            views=meta.get("view_count"))
-                t = aicheck.transcribe_inprocess(local[0])
+                t = tx(local[0])
             elif item.get("audio"):
-                t = aicheck.transcribe_inprocess(item["audio"])
+                t = tx(item["audio"])
             else:
                 with tempfile.TemporaryDirectory(prefix="study-") as tmp:
                     audio, meta = aicheck.download_audio(item["url"], tmp, args.cookies)
                     row.update(uploader=meta.get("uploader") or meta.get("channel"),
                                upload_date=meta.get("upload_date"), duration=meta.get("duration"),
                                views=meta.get("view_count"))
-                    t = aicheck.transcribe_inprocess(audio)
+                    t = tx(audio)
                 time.sleep(random.uniform(2, 5))  # be gentle with the platform
             row.update(text=t["text"], language=t.get("language"), words=len(t["text"].split()))
         except SystemExit:  # aicheck.die() on a failed download

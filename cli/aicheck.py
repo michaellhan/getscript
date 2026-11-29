@@ -100,11 +100,21 @@ def transcribe_inprocess(audio):
 
 
 def transcribe(audio):
-    """Run whisper in a child process (keeps the model's memory out of this one).
+    """Run whisper on the Mac mini (cli/remote_whisper.py), else in a child process here (keeps the model's
+    memory out of this one).
 
     The default 4-bit model stays well under 1.5 GB, so it runs straight away. Set
     AICHECK_HEAVY=1 (e.g. with a bigger AICHECK_WHISPER_MODEL) to queue it through `heavy`.
     """
+    sys.path.insert(0, str(HERE))
+    import remote_whisper  # Whisper on the Mac mini when it answers (AICHECK_REMOTE=off: always here)
+    w = remote_whisper.Worker(WHISPER_MODEL, heavy=bool(os.environ.get("AICHECK_HEAVY"))).start()
+    if w:
+        with w:
+            try:
+                return w.transcribe(audio)
+            except (OSError, RuntimeError) as e:
+                log(f"Mac mini transcription failed ({e}); transcribing here")
     cmd = [sys.executable, str(Path(__file__).resolve()), "--_transcribe", str(audio)]
     heavy = shutil.which("heavy") or os.path.expanduser("~/.local/bin/heavy")
     if os.environ.get("AICHECK_HEAVY") and os.path.exists(heavy):
