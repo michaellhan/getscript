@@ -69,6 +69,7 @@ export class Budget extends DurableObject {
 }
 
 const WHISPER = "@cf/openai/whisper-large-v3-turbo";
+const WHISPER_FALLBACK = "@cf/openai/whisper";
 const PANGRAM = "https://text.external-api.pangram.com";
 const MAX_WORDS = 1500;
 
@@ -363,9 +364,34 @@ function toBase64(buf) {
 const FILLER = new Set(["thank you", "thank you very much", "thanks for watching", "thank you for watching",
   "you", "bye", "please subscribe", "music", "subtitles by the amaraorg community"]);
 
-async function whisper(env, audio) {
-  const r = await env.AI.run(WHISPER, { audio: toBase64(audio), task: "transcribe", vad_filter: true,
+// Workers AI's GPUs sometimes fail a request outright ("3043: ... CUDA failed with error out of
+// memory", capacity, timeouts). Those pass on a retry, so try turbo a few times, then the older
+// whisper model (a different pool), and only then give up with a plain message.
+const TRANSIENT_AI = /out of memory|3043|3040|capacity|overloaded|timed? ?out|unavailable|internal server error|50[234]/i;
+
+async function runWhisper(env, audio) {
+  const b64 = toBase64(audio);
+  const turbo = () => env.AI.run(WHISPER, { audio: b64, task: "transcribe", vad_filter: true,
     condition_on_previous_text: false });
+  const plan = [[turbo, 0], [turbo, 1500], [turbo, 4000],
+    [() => env.AI.run(WHISPER_FALLBACK, { audio: [...new Uint8Array(audio)] }), 0]];
+  let last;
+  for (const [run, wait] of plan) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    try {
+      return await run();
+    } catch (e) {
+      last = e;
+      console.error("whisper", String(e?.message || e).slice(0, 200));
+      if (!TRANSIENT_AI.test(String(e?.message || e))) break;
+    }
+  }
+  throw Object.assign(new Error("Transcription is overloaded right now. Try this one again in a minute."),
+    { code: "transcribe_failed", detail: String(last?.message || last).slice(0, 200) });
+}
+
+async function whisper(env, audio) {
+  const r = await runWhisper(env, audio);
   const segs = Array.isArray(r.segments) ? r.segments : null;
   let text;
   if (segs) {
