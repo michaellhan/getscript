@@ -1,9 +1,10 @@
 // scriptcheck API, served at www.michael-han.com/scriptcheck/api/*
 //
-//   POST /scriptcheck/api/transcribe {url}   reel/TikTok link -> {text, words, meta}
+//   POST /scriptcheck/api/transcribe {url}   reel/TikTok link -> {status: done|working|error, job, ...}
 //   POST /scriptcheck/api/upload    <file>   video/audio file -> {text, words}
 //   POST /scriptcheck/api/check     {text, ref?} -> Pangram verdict + saved check id (needs PANGRAM_API_KEY)
 //   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
+//   GET  /scriptcheck/api/job/<id>            -> progress of a link check started by /transcribe
 //
 // Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
 // hash (p:, so the same words never cost a second Pangram call), and saved checks (r:).
@@ -60,6 +61,7 @@ export default {
       return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY) });
     }
     if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
+    if (request.method === "GET" && path.startsWith("/job/")) return getJob(env, decodeURIComponent(path.slice(5)));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     try {
@@ -108,6 +110,9 @@ function okHost(link) {
   } catch { return false; }
 }
 
+// Link checks run as a job in a Durable Object (one per post), driven by its alarm. The job finishes
+// and saves its transcript even if the visitor closes the tab, and a reload or a second visitor
+// pasting the same link attaches to the running job instead of downloading it again.
 async function transcribeLink(request, env, ctx, ip) {
   const { url: raw } = await request.json().catch(() => ({}));
   const link = String(raw || "").trim().replace(/^http:/, "https:");
@@ -116,13 +121,74 @@ async function transcribeLink(request, env, ctx, ip) {
   const key = postKey(link);
   if (key) {
     const hit = await env.RESULTS.get(`t:${key}`, "json");
-    if (hit) return json({ ...hit, ref: key, cached: true });
+    if (hit) return json({ status: "done", ...hit, ref: key, cached: true });
   }
+
+  const id = key ? key.replace("/", "-") : "u-" + (await sha256(link)).slice(0, 20);
+  const stub = env.JOBS.get(env.JOBS.idFromName(id));
+  let job = await (await stub.fetch("https://job/")).json();
+  if (job.status === "working" && !isStale(job)) return json(jobView(id, job));
+  if (job.status === "done") return json(jobView(id, job));
 
   if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
+  job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key }) })).json();
+  return json(jobView(id, job));
+}
 
+async function getJob(env, id) {
+  if (!/^[a-z]+-[\w-]{3,80}$|^u-[0-9a-f]{20}$/.test(id)) return oops(404, "not_found", "No such job.");
+  const job = await (await env.JOBS.get(env.JOBS.idFromName(id)).fetch("https://job/")).json();
+  if (job.status === "none") return oops(404, "not_found", "That check isn't running any more. Start it again.");
+  return json(jobView(id, job));
+}
+
+const isStale = (job) => Date.now() - (job.updated || 0) > 4 * 60e3;
+
+function jobView(id, job) {
+  if (job.status === "done") return { status: "done", job: id, ...job.result };
+  if (job.status === "error") return { status: "error", job: id, error: job.error, message: job.message };
+  return { status: isStale(job) ? "error" : "working", job: id, stage: job.stage,
+    ...(isStale(job) ? { error: "stalled", message: "That check stalled. Start it again." } : {}) };
+}
+
+export class Jobs extends DurableObject {
+  async fetch(request) {
+    if (request.method === "POST") {
+      const { link, key } = await request.json();
+      const now = Date.now();
+      const old = await this.ctx.storage.get("job");
+      if (old && (old.status === "done" || (old.status === "working" && !isStale(old)))) return Response.json(old);
+      const job = { link, key, status: "working", stage: "fetch", started: now, updated: now };
+      await this.ctx.storage.put("job", job);
+      await this.ctx.storage.setAlarm(now);
+      return Response.json(job);
+    }
+    return Response.json((await this.ctx.storage.get("job")) || { status: "none" });
+  }
+
+  async alarm() {
+    const job = await this.ctx.storage.get("job");
+    if (!job || job.status !== "working") return;
+    const set = async (patch) => {
+      Object.assign(job, patch, { updated: Date.now() });
+      await this.ctx.storage.put("job", job);
+    };
+    // Keep `updated` fresh while the download runs, so a slow fetch isn't mistaken for a stall.
+    const beat = setInterval(() => set({}).catch(() => {}), 30e3);
+    try {
+      const out = await runTranscription(this.env, job.link, job.key, (stage) => set({ stage }));
+      await set({ status: "done", stage: "done", result: out });
+    } catch (e) {
+      await set({ status: "error", error: e.code || "internal", message: e.message || "Something broke. Try again." });
+    } finally {
+      clearInterval(beat);
+    }
+  }
+}
+
+async function runTranscription(env, link, key, onStage) {
   const fetcher = getContainer(env.FETCHER);
   await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
   const res = await fetcher.fetch(new Request("http://fetcher/audio", {
@@ -130,20 +196,24 @@ async function transcribeLink(request, env, ctx, ip) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: link }),
   }));
-  if (!res.ok) return passError(res);
+  if (!res.ok) {
+    let body = {};
+    try { body = await res.json(); } catch {}
+    throw Object.assign(new Error(body.message || "Couldn't download that video."), { code: body.error || "fetch_failed" });
+  }
   const meta = JSON.parse(atob(res.headers.get("X-Meta") || "e30="));
   const audio = await res.arrayBuffer();
+  await onStage("transcribe");
   const t = await whisper(env, audio);
   const out = { ...t, meta };
   // Short links (vm.tiktok.com/…) have no id in them; the downloader reports the real one.
   const ref = key || (meta.platform && meta.id ? `${meta.platform}/${meta.id}` : null);
   if (ref) {
-    const save = [env.RESULTS.put(`t:${ref}`, JSON.stringify(out))];
+    await env.RESULTS.put(`t:${ref}`, JSON.stringify(out));
     if (meta.platform && meta.id && `${meta.platform}/${meta.id}` !== ref)
-      save.push(env.RESULTS.put(`t:${meta.platform}/${meta.id}`, JSON.stringify(out)));
-    ctx.waitUntil(Promise.all(save));
+      await env.RESULTS.put(`t:${meta.platform}/${meta.id}`, JSON.stringify(out));
   }
-  return json({ ...out, ref });
+  return { ...out, ref };
 }
 
 async function transcribeUpload(request, env, ip) {
@@ -230,24 +300,29 @@ async function check(request, env, ctx, ip) {
   const hit = await env.RESULTS.get(`p:${hash}`, "json");
   if (hit) return json({ ...hit, id: await saveCheck(env, ref, text, hash, hit), cached: true });
 
-  if (!(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
-  const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
-  if (!gate.ok) return limited(gate);
-
   const headers = { "x-api-key": env.PANGRAM_API_KEY, "Content-Type": "application/json" };
-  const sub = await fetch(`${PANGRAM}/task`, {
-    method: "POST", headers,
-    body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
-  });
-  if (!sub.ok) return pangramError(sub);
-  const { task_id } = await sub.json();
+  // A Pangram task already submitted for these words (the visitor left or it timed out) is picked
+  // back up instead of paid for again.
+  let task_id = await env.RESULTS.get(`pt:${hash}`);
+  if (!task_id) {
+    if (!(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
+    const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
+    if (!gate.ok) return limited(gate);
+    const sub = await fetch(`${PANGRAM}/task`, {
+      method: "POST", headers,
+      body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
+    });
+    if (!sub.ok) return pangramError(sub);
+    ({ task_id } = await sub.json());
+    await env.RESULTS.put(`pt:${hash}`, task_id, { expirationTtl: 86400 });
+  }
   const started = Date.now();
   while (Date.now() - started < 60e3) {
-    await new Promise((r) => setTimeout(r, 1200));
     const poll = await fetch(`${PANGRAM}/task/${task_id}`, { headers });
+    if (poll.status === 404) { await env.RESULTS.delete(`pt:${hash}`); return oops(503, "pangram_lost", "Pangram lost that request. Try again."); }
     if (!poll.ok) return pangramError(poll);
     const r = await poll.json();
-    if (r.stage === "STAGE_FAILED") return oops(422, "pangram_failed", r.headline || "Pangram couldn't analyse this text.");
+    if (r.stage === "STAGE_FAILED") { await env.RESULTS.delete(`pt:${hash}`); return oops(422, "pangram_failed", r.headline || "Pangram couldn't analyse this text."); }
     if (r.stage === "STAGE_SUCCESS" || typeof r.fraction_ai === "number") {
       const out = {
         headline: r.headline, prediction: r.prediction, prediction_short: r.prediction_short,
@@ -261,8 +336,9 @@ async function check(request, env, ctx, ip) {
       await env.RESULTS.put(`p:${hash}`, JSON.stringify(out));
       return json({ ...out, id: await saveCheck(env, ref, text, hash, out) });
     }
+    await new Promise((r) => setTimeout(r, 1200));
   }
-  return oops(504, "pangram_timeout", "Pangram took too long. Try again.");
+  return oops(504, "pangram_timeout", "Pangram is still working on it. Try again in a moment; it'll pick up the same request.");
 }
 
 async function pangramError(res) {

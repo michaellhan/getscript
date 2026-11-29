@@ -295,3 +295,7 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
   .r-when { display: none; }
 }
 .sw.mixed { background: var(--assisted-bar); }
+
+/* "Pick up where you left off" line for an unfinished check */
+.resume { margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted); }
+.resume .textlink { color: var(--text); font-size: inherit; }

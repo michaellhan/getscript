@@ -51,6 +51,33 @@ async function post(path, body, isFile = false) {
   return data;
 }
 
+async function getJSON(path) {
+  const res = await fetch(API + path);
+  let data;
+  try { data = await res.json(); } catch { data = { error: "network", message: `The server answered ${res.status}. Try again.` }; }
+  if (!res.ok) { const e = new Error(data.message || "Something went wrong. Try again."); e.code = data.error; throw e; }
+  return data;
+}
+
+/* ---------- unfinished checks (kept in this browser so a reload doesn't start over) ---------- */
+
+const PENDING_KEY = "scriptcheck:pending";
+function loadPending() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING_KEY));
+    return p && Date.now() - p.at < 24 * 3600e3 ? p : null;
+  } catch { return null; }
+}
+function savePending(patch, fresh = false) {
+  const next = { ...(fresh ? {} : loadPending() || {}), ...patch, at: Date.now() };
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(next)); } catch {}
+}
+function clearPending() {
+  try { localStorage.removeItem(PENDING_KEY); } catch {}
+  $("resume").hidden = true;
+}
+const FINAL_ERRORS = new Set(["no_audio", "bad_url", "too_long", "too_big", "empty", "too_short", "pangram_failed"]);
+
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
@@ -72,7 +99,7 @@ function fmtDur(s) {
 /* ---------- rendering ---------- */
 
 function clearResult() {
-  for (const id of ["verdict", "nokey", "note", "key", "checkCaption"]) $(id).hidden = true;
+  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict"]) $(id).hidden = true;
   $("script").hidden = false;
 }
 
@@ -191,12 +218,16 @@ async function judge(text) {
       remember(v.id, v, current);
     }
     showVerdict(v);
+    clearPending();
     status("");
   } catch (e) {
     status("");
     if (e.code === "no_key" || e.code === "no_credits") { $("nokey").hidden = false; $("checkCaption").hidden = true; }
-    else if (e.code === "too_short") note("Too short to judge", e.message);
-    else note("Couldn't get a verdict", e.message);
+    else if (e.code === "too_short") { clearPending(); note("Too short to judge", e.message); }
+    else {
+      note("Couldn't get a verdict", e.message + (FINAL_ERRORS.has(e.code) ? "" : " The transcript is saved, so trying again only redoes this step."));
+      $("retryVerdict").hidden = FINAL_ERRORS.has(e.code);
+    }
   }
 }
 
@@ -209,14 +240,38 @@ async function run(getTranscript) {
   try {
     const t = await getTranscript();
     clearTimeout(stepTimer);
+    if (t.text) savePending({ ref: t.ref || null, text: t.text, words: t.words, meta: t.meta || {} });
+    else clearPending();
     showScript(t);
     if (t.text) await judge(t.text); else status("");
   } catch (e) {
     clearTimeout(stepTimer);
+    if (FINAL_ERRORS.has(e.code)) clearPending();
     status(e.message, true);
   } finally {
     busy(false);
   }
+}
+
+// A link check is a job on the server: it keeps going if this page closes, and asking again
+// (a reload, or the same link pasted later) attaches to it instead of starting over.
+const STAGE_TEXT = { fetch: "Getting the audio…", transcribe: "Transcribing…" };
+async function transcribeLink(u) {
+  let r = await post("/transcribe", { url: u });
+  let misses = 0;
+  while (r.status === "working") {
+    clearTimeout(stepTimer);
+    status(STAGE_TEXT[r.stage] || "Working…");
+    if (r.stage === "transcribe") progress(88, 15);
+    await new Promise((res) => setTimeout(res, 2000));
+    try { r = await getJSON(`/job/${encodeURIComponent(r.job)}`); misses = 0; }
+    catch (e) {
+      if (e.code === "not_found") throw e;
+      if (++misses > 8) throw new Error("Lost touch with the server. Reload the page to pick the check back up.");
+    }
+  }
+  if (r.status === "error") { const e = new Error(r.message || "That check failed. Try again."); e.code = r.error; throw e; }
+  return r;
 }
 
 function checkLink(u) {
@@ -230,7 +285,9 @@ function checkLink(u) {
   url.searchParams.set("u", u);
   history.replaceState(null, "", url);
   shareUrl = null;
-  run(() => post("/transcribe", { url: u }));
+  $("resume").hidden = true;
+  savePending({ kind: "link", u }, true);
+  run(() => transcribeLink(u));
 }
 
 function checkFile(f) {
@@ -240,6 +297,8 @@ function checkFile(f) {
   shareUrl = null;
   link.value = "";
   syncPaste();
+  $("resume").hidden = true;
+  savePending({ kind: "upload", name: f.name }, true);
   run(() => post("/upload", f, true).then((t) => ({ ...t, meta: { ...t.meta, uploader: f.name, url: null } })));
 }
 
@@ -314,6 +373,36 @@ $("checkCaption").addEventListener("click", async () => {
   await judge(cap);
   busy(false);
 });
+
+$("retryVerdict").addEventListener("click", async () => {
+  if (!current?.text) return;
+  clearResult();
+  busy(true);
+  progress(60, 0.4);
+  await judge(current.text);
+  busy(false);
+});
+
+async function resume() {
+  const p = loadPending();
+  $("resume").hidden = true;
+  if (!p) return;
+  if (p.text) {
+    // Transcript already done: go straight to the verdict.
+    if (p.u) { link.value = p.u; syncPaste(); }
+    showScript({ text: p.text, words: p.words || wordCount(p.text), meta: p.meta || {}, ref: p.ref });
+    busy(true);
+    progress(60, 0.4);
+    await judge(p.text);
+    busy(false);
+  } else if (p.kind === "link" && p.u) {
+    checkLink(p.u);
+  } else {
+    clearPending();
+    status("That upload didn't finish. Upload the video again.", true);
+  }
+}
+$("resumeBtn").addEventListener("click", resume);
 
 /* ---------- saved checks ---------- */
 
@@ -401,4 +490,17 @@ async function openSaved(id) {
 renderRecent();
 const params = new URLSearchParams(location.search);
 if (params.get("r")) openSaved(params.get("r"));
-else if (params.get("u")) checkLink(params.get("u"));
+else if (params.get("u")) {
+  // Reloading a link mid-check: reuse the saved transcript if there is one, else rejoin the job.
+  const p = loadPending();
+  if (p && p.u === params.get("u") && p.text) resume();
+  else checkLink(params.get("u"));
+} else {
+  const p = loadPending();
+  if (p) {
+    $("resumeWhat").textContent = p.text ? (titleFor(p) + "'s check is transcribed but has no verdict yet.")
+      : p.kind === "upload" ? "Your upload didn't finish." : "Your last check didn't finish.";
+    $("resumeBtn").textContent = p.kind === "upload" && !p.text ? "Dismiss" : "Pick up where you left off";
+    $("resume").hidden = false;
+  }
+}
