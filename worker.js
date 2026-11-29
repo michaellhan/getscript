@@ -460,6 +460,12 @@ function accountKey(meta) {
   return `${platform}/${handle}`;
 }
 
+// The creator's display name, or null when all we know is the @username.
+function creatorName(meta) {
+  const name = meta?.name || (meta?.platform === "instagram" ? meta?.uploader : null);
+  return name && name !== meta?.username ? String(name).slice(0, 100) : null;
+}
+
 function profileUrl(platform, username) {
   if (!username) return null;
   return platform === "tiktok" ? `https://www.tiktok.com/@${username}` : `https://www.instagram.com/${username}/`;
@@ -474,7 +480,9 @@ async function recordForAccount(env, ref, id, meta, v) {
   await stub.fetch("https://acct/", {
     method: "POST",
     body: JSON.stringify({
-      profile: { key: acct, platform, name: meta.uploader || username || null, username: username || null },
+      // Only a real display name: a TikTok checked before the fetcher sent `name` has just its
+      // @username in uploader, and the account keeps whatever better name it already has.
+      profile: { key: acct, platform, name: creatorName(meta), username: username || null },
       post: {
         ref, id, url: meta.url || null,
         caption: String(meta.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
@@ -525,6 +533,8 @@ async function getAccount(env, rest) {
   const avg = (k) => (n ? posts.reduce((t, p) => t + (p[k] || 0), 0) / n : 0);
   return json({
     ...d.profile,
+    // Older TikTok accounts were saved with the @username as their name.
+    name: d.profile.name && d.profile.name !== d.profile.username ? d.profile.name : null,
     profile_url: profileUrl(d.profile.platform, d.profile.username),
     totals: {
       reels: n, ai: count("ai"), mixed: count("mixed"), human: count("human"),
