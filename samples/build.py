@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Write scriptcheck/samples.json (the landing page's "Sample accounts") from results.jsonl.
+
+For each sample handle it opens one saved check to learn the account key, then snapshots that
+account's live stats. Run after run.py, then commit and push the page.
+"""
+import json, os, time, urllib.request
+
+API = "https://www.michael-han.com/scriptcheck/api"
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEST = os.path.join(HERE, "..", "..", "scriptcheck", "samples.json")
+# Accounts checked before this batch that belong in the strip too (platform/account id).
+EXTRA = ["tiktok/7664638705177150477"]  # NASA on TikTok
+
+
+def get(path):
+    req = urllib.request.Request(API + path, headers={"User-Agent": "scriptcheck-samples"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def main():
+    from run import ACCOUNTS
+    first = {}
+    for line in open(os.path.join(HERE, "results.jsonl")):
+        r = json.loads(line)
+        if r.get("id") and r["handle"] in ACCOUNTS and r["handle"] not in first:
+            first[r["handle"]] = r["id"]
+    keys = []
+    for handle, rid in first.items():
+        meta = get(f"/result/{rid}").get("meta") or {}
+        if meta.get("platform") and meta.get("handle"):
+            keys.append((handle, f"{meta['platform']}/{meta['handle']}"))
+        else:
+            print("no account for", handle)
+    keys += [(k, k) for k in EXTRA]
+    accounts = []
+    for handle, key in keys:
+        a = get(f"/account/{key}")
+        t = a["totals"]
+        accounts.append({
+            "key": key, "platform": a.get("platform"), "name": a.get("name"), "username": a.get("username"),
+            "reels": t["reels"], "ai": t["ai"], "mixed": t["mixed"], "human": t["human"],
+            "avg_ai": round(t["avg_ai"], 4),
+        })
+        print(f"{handle:15} {key:32} {t['reels']} reels  ai {t['ai']}  mixed {t['mixed']}  human {t['human']}  avg {t['avg_ai']:.0%}")
+    with open(DEST, "w") as f:
+        json.dump({"updated": time.strftime("%Y-%m-%d"), "accounts": accounts}, f, indent=1)
+        f.write("\n")
+    print("wrote", os.path.normpath(DEST))
+
+
+if __name__ == "__main__":
+    main()

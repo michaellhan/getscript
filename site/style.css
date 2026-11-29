@@ -319,3 +319,19 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
   .rows li a { grid-template-columns: auto minmax(0, 1fr) auto; }
   .rows .r-when { display: none; }
 }
+
+/* Sample accounts on the landing page (snapshot in samples.json, built by .scriptcheck/samples/build.py) */
+.samples { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); animation: rise 0.35s var(--ease) both; }
+.samples-note { margin-top: 0.375rem; font-size: 0.875rem; color: var(--muted); }
+.samples .rows li a { grid-template-columns: 3.25rem minmax(0, 1fr) auto auto; }
+.mini { display: flex; height: 0.375rem; border-radius: 99px; overflow: hidden; background: var(--rule); }
+.mini span { height: 100%; }
+.mini span + span { box-shadow: -1.5px 0 0 var(--bg); }
+.mini .ai { background: var(--ai-bar); }
+.mini .mixed { background: var(--assisted-bar); }
+.mini .human { background: var(--human-bar); }
+.s-handle { color: var(--muted); font-size: 0.8125rem; margin-left: 0.375rem; }
+@media (max-width: 480px) {
+  .samples .rows li a { grid-template-columns: 2.5rem minmax(0, 1fr) auto; }
+  .s-handle { display: none; }
+}

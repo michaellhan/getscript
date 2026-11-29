@@ -11,7 +11,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0e">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2223%22 fill=%22%231c1c1c%22/><circle cx=%2256%22 cy=%2244%22 r=%2228%22 fill=%22%23fafaf9%22/><circle cx=%2240%22 cy=%2260%22 r=%2222%22 fill=%22%231c1c1c%22/></svg>">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
   <script src="/ph.js?v=20261113-visible" async></script>
 </head>
 <body>
@@ -35,6 +35,12 @@
     </p>
 
     <p id="resume" class="resume" hidden><span id="resumeWhat"></span> <button id="resumeBtn" class="textlink" type="button">Pick up where you left off</button></p>
+
+    <section id="samples" class="samples" hidden aria-labelledby="samples-h">
+      <div class="script-head"><h2 id="samples-h">Sample accounts</h2></div>
+      <p class="samples-note">Recent reels from well-known creators, run through this checker. Tap one to see each reel.</p>
+      <ul id="sampleList" class="rows"></ul>
+    </section>
 
     <section id="result" class="result" hidden aria-live="polite">
       <div id="verdict" class="verdict" hidden>
@@ -110,6 +116,6 @@
   <footer>
     <p>The speech is transcribed with Whisper and the words go to <a href="https://www.pangram.com" target="_blank" rel="noopener">Pangram</a>, which judges the writing. It needs about 50 words to be reliable.</p>
   </footer>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

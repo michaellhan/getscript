@@ -24,6 +24,7 @@ function busy(on) {
   go.disabled = on; link.disabled = on;
   go.textContent = on ? "Checking…" : "Check";
   if (on) {
+    $("samples").hidden = true;
     progress(0, 0);
     void bar.offsetWidth; // restart from zero
   } else {
@@ -597,6 +598,50 @@ async function openSaved(id) {
   }
 }
 
+/* ---------- sample accounts (landing page only) ---------- */
+
+async function renderSamples() {
+  let data;
+  try { data = await (await fetch("samples.json?v=1")).json(); } catch { return; }
+  const list = (data.accounts || []).filter((a) => a.reels > 0)
+    .sort((x, y) => y.avg_ai - x.avg_ai || y.ai - x.ai);
+  if (!list.length || document.body.classList.contains("busy") || !$("result").hidden || !$("account").hidden) return;
+  const ul = $("sampleList");
+  ul.textContent = "";
+  for (const a of list) {
+    const n = a.reels;
+    const li = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = `?a=${a.key}`;
+    const bar = document.createElement("span");
+    bar.className = "mini"; bar.setAttribute("aria-hidden", "true");
+    for (const [k, c] of [["ai", a.ai], ["mixed", a.mixed], ["human", a.human]]) {
+      if (!c) continue;
+      const seg = document.createElement("span");
+      seg.className = k; seg.style.width = `${(c / n) * 100}%`;
+      bar.append(seg);
+    }
+    const name = document.createElement("span");
+    name.className = "r-title"; name.textContent = a.name || "@" + a.username;
+    if (a.username && a.name && a.name !== "@" + a.username) {
+      const h = document.createElement("span");
+      h.className = "s-handle"; h.textContent = "@" + a.username;
+      name.append(h);
+    }
+    const tone = a.ai / n >= 0.5 ? "ai" : a.ai || a.mixed ? "mixed" : "human";
+    const verdict = document.createElement("span");
+    verdict.className = "r-verdict " + tone;
+    verdict.textContent = a.ai ? `${a.ai} of ${n} AI` : a.mixed ? `${a.mixed} of ${n} mixed` : n === 1 ? "Human" : `All ${n} human`;
+    const avg = document.createElement("span");
+    avg.className = "r-when"; avg.textContent = `${pct(a.avg_ai)} AI`;
+    avg.title = "Average share of the writing Pangram rated AI-generated";
+    link.append(bar, name, verdict, avg);
+    li.append(link);
+    ul.append(li);
+  }
+  $("samples").hidden = false;
+}
+
 renderRecent();
 const params = new URLSearchParams(location.search);
 if (params.get("a")) openAccount(params.get("a"));
@@ -607,6 +652,7 @@ else if (params.get("u")) {
   if (p && p.u === params.get("u") && p.text) resume();
   else checkLink(params.get("u"));
 } else {
+  renderSamples();
   const p = loadPending();
   if (p) {
     $("resumeWhat").textContent = p.text ? (titleFor(p) + "'s check is transcribed but has no verdict yet.")

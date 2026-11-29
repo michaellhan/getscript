@@ -65,7 +65,9 @@ export default {
     if (request.method === "GET" && path.startsWith("/account/")) return getAccount(env, path.slice(9));
     if (request.method === "GET" && path.startsWith("/job/")) return getJob(env, decodeURIComponent(path.slice(5)));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    // Owner's batch runs (the sample accounts) send ADMIN_TOKEN and skip the visitor limits.
+    const admin = Boolean(env.ADMIN_TOKEN) && request.headers.get("x-admin-token") === env.ADMIN_TOKEN;
+    const ip = admin ? ADMIN : request.headers.get("CF-Connecting-IP") || "unknown";
     try {
       if (path === "/transcribe") return await transcribeLink(request, env, ctx, ip);
       if (path === "/upload") return await transcribeUpload(request, env, ip);
@@ -78,7 +80,10 @@ export default {
   },
 };
 
+const ADMIN = "admin";
+
 async function allow(env, ip, kind, perHour, perDay = 0) {
+  if (ip === ADMIN) return { ok: true };
   const stub = env.BUDGET.get(env.BUDGET.idFromName("global"));
   const r = await (await stub.fetch("https://budget/", {
     method: "POST",
@@ -131,7 +136,7 @@ async function transcribeLink(request, env, ctx, ip) {
   let job = await (await stub.fetch("https://job/")).json();
   if ((job.status === "working" && !isStale(job)) || job.status === "done") return answer(id, job, isAsync, stub);
 
-  if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
+  if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
   job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key }) })).json();
@@ -233,7 +238,7 @@ async function runTranscription(env, link, key, onStage) {
 async function transcribeUpload(request, env, ip) {
   const len = Number(request.headers.get("Content-Length") || 0);
   if (len > 100 * 1024 * 1024) return oops(413, "too_big", "That file is over 100 MB.");
-  if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
+  if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
   const fetcher = getContainer(env.FETCHER);
@@ -319,7 +324,7 @@ async function check(request, env, ctx, ip) {
   // back up instead of paid for again.
   let task_id = await env.RESULTS.get(`pt:${hash}`);
   if (!task_id) {
-    if (!(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
+    if (ip !== ADMIN && !(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
     const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
     if (!gate.ok) return limited(gate);
     const sub = await fetch(`${PANGRAM}/task`, {

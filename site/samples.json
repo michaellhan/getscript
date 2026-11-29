@@ -1,0 +1,126 @@
+{
+ "updated": "2026-11-29",
+ "accounts": [
+  {
+   "key": "instagram/7547682342",
+   "platform": "instagram",
+   "name": "Alex Hormozi",
+   "username": "hormozi",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/1697296",
+   "platform": "instagram",
+   "name": "Gary Vay-Ner-Chuk",
+   "username": "garyvee",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/567589687",
+   "platform": "instagram",
+   "name": "Codie Sanchez",
+   "username": "codiesanchez",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/30779928",
+   "platform": "instagram",
+   "name": "Ali Abdaal",
+   "username": "aliabdaal",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/39381231107",
+   "platform": "instagram",
+   "name": "Humphrey Yang",
+   "username": "humphreytalks",
+   "reels": 3,
+   "ai": 1,
+   "mixed": 0,
+   "human": 2,
+   "avg_ai": 0.3333
+  },
+  {
+   "key": "instagram/4293712500",
+   "platform": "instagram",
+   "name": "Andrew Huberman, Ph.D.",
+   "username": "hubermanlab",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/2278169415",
+   "platform": "instagram",
+   "name": "MrBeast",
+   "username": "mrbeast",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/2931806566",
+   "platform": "instagram",
+   "name": "Daily Stoic",
+   "username": "dailystoic",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/1831619299",
+   "platform": "instagram",
+   "name": "Morning Brew",
+   "username": "morningbrew",
+   "reels": 3,
+   "ai": 0,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/271036387",
+   "platform": "instagram",
+   "name": "Entrepreneur",
+   "username": "entrepreneur",
+   "reels": 2,
+   "ai": 0,
+   "mixed": 0,
+   "human": 2,
+   "avg_ai": 0.0
+  },
+  {
+   "key": "tiktok/7664638705177150477",
+   "platform": "tiktok",
+   "name": "nasa",
+   "username": "nasa",
+   "reels": 2,
+   "ai": 1,
+   "mixed": 0,
+   "human": 1,
+   "avg_ai": 0.3878
+  }
+ ]
+}
