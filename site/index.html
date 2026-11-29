@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><link rel="canonical" href="https://www.michael-han.com/scriptcheck/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Script check: was this reel written by AI?</title>
+  <meta name="description" content="Paste an Instagram reel or TikTok. It pulls out what's said and asks Pangram whether a person or AI wrote the script.">
+  <meta property="og:title" content="Script check">
+  <meta property="og:description" content="Was this reel's script written by AI? Paste the link and find out.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='12' fill='%23c2410c'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+<script src="/ph.js?v=20261113-visible" async></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <h1>Script check</h1>
+      <p class="sub">Paste an Instagram reel or TikTok. It pulls out what's said and asks Pangram whether a person or AI wrote the script.</p>
+    </header>
+
+    <form id="form" class="ask" autocomplete="off">
+      <div class="field" id="drop">
+        <input id="link" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" aria-label="Reel or TikTok link" required>
+        <button type="button" id="pasteBtn" class="ghost small" hidden>Paste</button>
+      </div>
+      <button id="go" class="primary" type="submit">Check</button>
+    </form>
+    <p class="alt">or <label class="linkish" for="file">upload the video</label>, or drop it on the box
+      <input id="file" type="file" accept="video/*,audio/*" hidden></p>
+
+    <ol id="steps" class="steps" hidden>
+      <li data-step="fetch">Getting the audio</li>
+      <li data-step="listen">Transcribing</li>
+      <li data-step="judge">Asking Pangram</li>
+    </ol>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="result" class="result" hidden>
+      <div id="verdict" class="verdict" hidden>
+        <div class="verdict-head">
+          <span class="label">Pangram says</span>
+          <a id="report" class="muted small-link" target="_blank" rel="noopener" hidden>Full report ↗</a>
+        </div>
+        <p id="headline" class="headline"></p>
+        <p id="prediction" class="prediction"></p>
+        <div class="meter" aria-hidden="true">
+          <span class="seg ai" id="mAi"></span><span class="seg assisted" id="mAs"></span><span class="seg human" id="mHu"></span>
+        </div>
+        <ul class="legend">
+          <li><i class="sw ai"></i>AI-generated <b id="pAi"></b></li>
+          <li><i class="sw assisted"></i>AI-assisted <b id="pAs"></b></li>
+          <li><i class="sw human"></i>Human <b id="pHu"></b></li>
+        </ul>
+      </div>
+
+      <div id="nokey" class="nokey" hidden>
+        <p>The in-page verdict isn't switched on yet. Copy the script and paste it into Pangram's checker (free, 20 a day).</p>
+        <button id="openPangram" class="primary" type="button">Copy script &amp; open Pangram</button>
+      </div>
+
+      <div class="script">
+        <div class="pane-head">
+          <span class="label">Script</span>
+          <span class="tools">
+            <span id="meta" class="meta"></span>
+            <button id="copyBtn" class="ghost small" type="button">Copy</button>
+          </span>
+        </div>
+        <div id="text" class="text"></div>
+        <p id="key" class="key" hidden><mark class="ai">AI-generated</mark> <mark class="assisted">AI-assisted</mark> passages, as Pangram marked them</p>
+      </div>
+      <details id="captionBox" class="caption" hidden>
+        <summary>Post caption</summary>
+        <p id="caption"></p>
+        <button id="checkCaption" class="ghost small" type="button">Check the caption instead</button>
+      </details>
+    </section>
+
+    <footer class="foot">
+      Speech is transcribed with Whisper, then the words alone go to <a href="https://www.pangram.com" target="_blank" rel="noopener">Pangram</a>. It judges the writing, not the voice, and it needs about 50 words to be reliable. Nothing is stored beyond a short cache.
+      Share a check: <code>michael-han.com/scriptcheck?u=</code><i>link</i>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

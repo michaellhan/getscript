@@ -1,0 +1,268 @@
+// scriptcheck API, served at www.michael-han.com/scriptcheck/api/*
+//
+//   POST /scriptcheck/api/transcribe {url}   reel/TikTok link -> {text, words, meta}
+//   POST /scriptcheck/api/upload    <file>   video/audio file -> {text, words}
+//   POST /scriptcheck/api/check     {text}   -> Pangram verdict (needs the PANGRAM_API_KEY secret)
+//
+// Links are downloaded by yt-dlp in a Cloudflare Container (Fetcher), turned into 16 kHz mono MP3,
+// then transcribed by Workers AI Whisper. Pangram is paid per word, so checks are rate-limited per
+// IP and capped per day for everyone together (Budget Durable Object), and results are cached.
+import { Container, getContainer } from "@cloudflare/containers";
+import { DurableObject } from "cloudflare:workers";
+
+export class Fetcher extends Container {
+  defaultPort = 8080;
+  sleepAfter = "5m";
+}
+
+// Counts uses per IP per hour and Pangram checks per UTC day, in one place for the whole site.
+export class Budget extends DurableObject {
+  async fetch(request) {
+    const { ip, kind, perHour, perDay } = await request.json();
+    const now = Date.now();
+    const hourKey = `h:${kind}:${ip}:${Math.floor(now / 3600e3)}`;
+    const dayKey = `d:${kind}:${new Date(now).toISOString().slice(0, 10)}`;
+    const [h = 0, d = 0] = [await this.ctx.storage.get(hourKey), await this.ctx.storage.get(dayKey)];
+    if (h >= perHour) return Response.json({ ok: false, why: "hour" });
+    if (perDay && d >= perDay) return Response.json({ ok: false, why: "day" });
+    await this.ctx.storage.put(hourKey, h + 1);
+    if (perDay) await this.ctx.storage.put(dayKey, d + 1);
+    // Drop counters older than two days so storage stays tiny.
+    if (Math.random() < 0.02) {
+      const old = await this.ctx.storage.list({ prefix: "h:" });
+      const cut = Math.floor(now / 3600e3) - 48;
+      for (const k of old.keys()) if (Number(k.split(":").pop()) < cut) await this.ctx.storage.delete(k);
+    }
+    return Response.json({ ok: true });
+  }
+}
+
+const WHISPER = "@cf/openai/whisper-large-v3-turbo";
+const PANGRAM = "https://text.external-api.pangram.com";
+const MAX_WORDS = 1500;
+
+const json = (body, status = 200, extra = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra },
+  });
+const oops = (status, error, message) => json({ error, message }, status);
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/scriptcheck\/api/, "");
+    if (request.method === "GET" && path === "/health") {
+      return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY) });
+    }
+    if (request.method !== "POST") return oops(405, "method", "POST only.");
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    try {
+      if (path === "/transcribe") return await transcribeLink(request, env, ctx, ip);
+      if (path === "/upload") return await transcribeUpload(request, env, ip);
+      if (path === "/check") return await check(request, env, ctx, ip);
+      return oops(404, "not_found", "No such endpoint.");
+    } catch (e) {
+      console.error(e);
+      return oops(500, "internal", "Something broke on our side. Try again in a moment.");
+    }
+  },
+};
+
+async function allow(env, ip, kind, perHour, perDay = 0) {
+  const stub = env.BUDGET.get(env.BUDGET.idFromName("global"));
+  const r = await (await stub.fetch("https://budget/", {
+    method: "POST",
+    body: JSON.stringify({ ip, kind, perHour, perDay }),
+  })).json();
+  return r;
+}
+
+function limited(r) {
+  return r.why === "day"
+    ? oops(429, "daily_cap", "The checker hit its daily limit. It resets at midnight UTC.")
+    : oops(429, "rate_limited", "That's a lot of checks. Give it a bit and try again.");
+}
+
+// Stable cache key for a post: platform + id where the link shape gives one.
+function postKey(link) {
+  let u;
+  try { u = new URL(link); } catch { return null; }
+  const host = u.hostname.replace(/^www\.|^m\./, "");
+  let m;
+  if (/instagram\.com$/.test(host) && (m = u.pathname.match(/\/(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})/)))
+    return `instagram/${m[1]}`;
+  if (/tiktok\.com$/.test(host) && (m = u.pathname.match(/\/video\/(\d+)/))) return `tiktok/${m[1]}`;
+  return null;
+}
+
+function okHost(link) {
+  try {
+    const h = new URL(link).hostname.toLowerCase();
+    return /(^|\.)instagram\.com$|(^|\.)tiktok\.com$|^instagr\.am$/.test(h);
+  } catch { return false; }
+}
+
+async function transcribeLink(request, env, ctx, ip) {
+  const { url: raw } = await request.json().catch(() => ({}));
+  const link = String(raw || "").trim().replace(/^http:/, "https:");
+  if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel or TikTok link.");
+
+  const key = postKey(link);
+  const cacheReq = key && new Request(`https://scriptcheck.cache/t/v1/${key}`);
+  if (cacheReq) {
+    const hit = await caches.default.match(cacheReq);
+    if (hit) return json({ ...(await hit.json()), cached: true });
+  }
+
+  if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
+  const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
+  if (!gate.ok) return limited(gate);
+
+  const fetcher = getContainer(env.FETCHER);
+  await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
+  const res = await fetcher.fetch(new Request("http://fetcher/audio", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: link }),
+  }));
+  if (!res.ok) return passError(res);
+  const meta = JSON.parse(atob(res.headers.get("X-Meta") || "e30="));
+  const audio = await res.arrayBuffer();
+  const t = await whisper(env, audio);
+  const out = { ...t, meta };
+  if (cacheReq && t.text) {
+    ctx.waitUntil(caches.default.put(cacheReq, new Response(JSON.stringify(out), {
+      headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=1209600" },
+    })));
+  }
+  return json(out);
+}
+
+async function transcribeUpload(request, env, ip) {
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (len > 100 * 1024 * 1024) return oops(413, "too_big", "That file is over 100 MB.");
+  if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
+  const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
+  if (!gate.ok) return limited(gate);
+  const fetcher = getContainer(env.FETCHER);
+  await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
+  const res = await fetcher.fetch(new Request("http://fetcher/convert", {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: request.body,
+  }));
+  if (!res.ok) return passError(res);
+  return json({ ...(await whisper(env, await res.arrayBuffer())), meta: { platform: "upload" } });
+}
+
+async function passError(res) {
+  let body;
+  try { body = await res.json(); } catch { body = { error: "fetch_failed", message: "Couldn't download that video." }; }
+  return json(body, res.status >= 400 && res.status < 600 ? res.status : 502);
+}
+
+function toBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+// Whisper fills music-only stretches with confident filler ("Thank you."). Drop those lines and
+// segments far too sparse to be speech.
+const FILLER = new Set(["thank you", "thank you very much", "thanks for watching", "thank you for watching",
+  "you", "bye", "please subscribe", "music", "subtitles by the amaraorg community"]);
+
+async function whisper(env, audio) {
+  const r = await env.AI.run(WHISPER, { audio: toBase64(audio), task: "transcribe", vad_filter: true,
+    condition_on_previous_text: false });
+  const segs = Array.isArray(r.segments) ? r.segments : null;
+  let text;
+  if (segs) {
+    text = segs.filter((s) => {
+      const t = String(s.text || "").trim();
+      const norm = t.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
+      const dur = Math.max((s.end || 0) - (s.start || 0), 0.1);
+      const words = t.split(/\s+/).filter(Boolean).length;
+      if (!t || FILLER.has(norm)) return false;
+      if (dur > 8 && words / dur < 0.3) return false;
+      if ((s.no_speech_prob || 0) > 0.6 && (s.avg_logprob || 0) < -1) return false;
+      return true;
+    }).map((s) => s.text.trim()).join(" ");
+  } else {
+    text = String(r.text || "").trim();
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  return {
+    text,
+    words: text ? text.split(" ").length : 0,
+    language: r.transcription_info?.language || null,
+    duration: r.transcription_info?.duration || null,
+  };
+}
+
+async function sha256(s) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function check(request, env, ctx, ip) {
+  if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected yet.");
+  const { text: raw } = await request.json().catch(() => ({}));
+  let text = String(raw || "").replace(/\s+/g, " ").trim();
+  const words = text ? text.split(" ") : [];
+  if (words.length < 15) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
+  let truncated = false;
+  if (words.length > MAX_WORDS) { text = words.slice(0, MAX_WORDS).join(" "); truncated = true; }
+
+  const cacheReq = new Request(`https://scriptcheck.cache/p/v1/${await sha256(text)}`);
+  const hit = await caches.default.match(cacheReq);
+  if (hit) return json({ ...(await hit.json()), cached: true });
+
+  if (!(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
+  const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
+  if (!gate.ok) return limited(gate);
+
+  const headers = { "x-api-key": env.PANGRAM_API_KEY, "Content-Type": "application/json" };
+  const sub = await fetch(`${PANGRAM}/task`, {
+    method: "POST", headers,
+    body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
+  });
+  if (!sub.ok) return pangramError(sub);
+  const { task_id } = await sub.json();
+  const started = Date.now();
+  while (Date.now() - started < 60e3) {
+    await new Promise((r) => setTimeout(r, 1200));
+    const poll = await fetch(`${PANGRAM}/task/${task_id}`, { headers });
+    if (!poll.ok) return pangramError(poll);
+    const r = await poll.json();
+    if (r.stage === "STAGE_FAILED") return oops(422, "pangram_failed", r.headline || "Pangram couldn't analyse this text.");
+    if (r.stage === "STAGE_SUCCESS" || typeof r.fraction_ai === "number") {
+      const out = {
+        headline: r.headline, prediction: r.prediction, prediction_short: r.prediction_short,
+        fraction_ai: r.fraction_ai, fraction_ai_assisted: r.fraction_ai_assisted, fraction_human: r.fraction_human,
+        text: r.text, version: r.version, dashboard_link: r.dashboard_link || null, truncated,
+        windows: (r.windows || []).map((w) => ({
+          label: w.label, confidence: w.confidence, score: w.ai_assistance_score,
+          start: w.start_index, end: w.end_index,
+        })),
+      };
+      ctx.waitUntil(caches.default.put(cacheReq, new Response(JSON.stringify(out), {
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=2592000" },
+      })));
+      return json(out);
+    }
+  }
+  return oops(504, "pangram_timeout", "Pangram took too long. Try again.");
+}
+
+async function pangramError(res) {
+  const why = {
+    401: ["no_key", "Pangram rejected the API key."],
+    402: ["no_credits", "The Pangram account is out of credits."],
+    429: ["rate_limited", "Pangram is rate-limiting us. Try again in a minute."],
+  }[res.status] || ["pangram_error", `Pangram returned an error (${res.status}).`];
+  console.error("pangram", res.status, (await res.text()).slice(0, 300));
+  return oops(res.status === 401 || res.status === 402 ? 503 : 502, why[0], why[1]);
+}

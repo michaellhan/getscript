@@ -1,0 +1,4 @@
+#!/bin/bash
+# Wrapper: runs aicheck.py with this folder's virtualenv (mlx-whisper lives there).
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec "$DIR/.venv/bin/python" "$DIR/aicheck.py" "$@"

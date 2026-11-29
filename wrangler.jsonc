@@ -1,0 +1,42 @@
+{
+  // API behind michael-han.com/scriptcheck: reel/TikTok link -> transcript -> Pangram verdict.
+  // Deploy from this folder: `npx wrangler deploy` (Docker must be running: it builds the container).
+  "name": "scriptcheck",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [
+    // The apex 301s to www, so only www needs the route.
+    { "pattern": "www.michael-han.com/scriptcheck/api/*", "zone_name": "michael-han.com" }
+  ],
+  "ai": { "binding": "AI" },
+  "containers": [
+    // yt-dlp + ffmpeg. basic = 1/4 vCPU, 1 GiB: enough to remux a reel's audio.
+    { "class_name": "Fetcher", "image": "./container/Dockerfile", "max_instances": 3, "instance_type": "basic" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "FETCHER", "class_name": "Fetcher" },
+      { "name": "BUDGET", "class_name": "Budget" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Fetcher", "Budget"] }
+  ],
+  "vars": {
+    // Pangram costs $0.05 per 100 words, so checks are capped. Cached repeats don't count.
+    "CHECKS_PER_HOUR": "10",   // per IP
+    "CHECKS_PER_DAY": "150",   // everyone together, resets at midnight UTC (~$10-25/day worst case)
+    "TRANSCRIBES_PER_HOUR": "30",
+    "PANGRAM_MODEL": "pangram-4"
+  },
+  // Burst ceilings (the binding only supports 10 s or 60 s windows).
+  "ratelimits": [
+    { "name": "LINK_LIMITER", "namespace_id": "7401", "simple": { "limit": 4, "period": 60 } },
+    { "name": "CHECK_LIMITER", "namespace_id": "7402", "simple": { "limit": 4, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+  // Secret: PANGRAM_API_KEY (set with `npx wrangler secret put PANGRAM_API_KEY` in this folder).
+  // Until it is set, the page shows the transcript with a copy-and-open-Pangram button instead.
+}

@@ -1,0 +1,3 @@
+{ "name": "scriptcheck", "private": true, "type": "module",
+  "dependencies": { "@cloudflare/containers": "latest" },
+  "devDependencies": { "wrangler": "latest" } }
