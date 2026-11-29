@@ -114,7 +114,7 @@ function okHost(link) {
 // and saves its transcript even if the visitor closes the tab, and a reload or a second visitor
 // pasting the same link attaches to the running job instead of downloading it again.
 async function transcribeLink(request, env, ctx, ip) {
-  const { url: raw } = await request.json().catch(() => ({}));
+  const { url: raw, async: isAsync } = await request.json().catch(() => ({}));
   const link = String(raw || "").trim().replace(/^http:/, "https:");
   if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel or TikTok link.");
 
@@ -127,14 +127,26 @@ async function transcribeLink(request, env, ctx, ip) {
   const id = key ? key.replace("/", "-") : "u-" + (await sha256(link)).slice(0, 20);
   const stub = env.JOBS.get(env.JOBS.idFromName(id));
   let job = await (await stub.fetch("https://job/")).json();
-  if (job.status === "working" && !isStale(job)) return json(jobView(id, job));
-  if (job.status === "done") return json(jobView(id, job));
+  if ((job.status === "working" && !isStale(job)) || job.status === "done") return answer(id, job, isAsync, stub);
 
   if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
   job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key }) })).json();
-  return json(jobView(id, job));
+  return answer(id, job, isAsync, stub);
+}
+
+// The page asks with async:true and polls /job/<id>. Older copies of the page (browsers may keep one
+// for a few minutes after a deploy) expect the transcript in this response, so wait for it here.
+async function answer(id, job, isAsync, stub) {
+  const started = Date.now();
+  while (!isAsync && job.status === "working" && !isStale(job) && Date.now() - started < 110e3) {
+    await new Promise((r) => setTimeout(r, 1500));
+    job = await (await stub.fetch("https://job/")).json();
+  }
+  const view = jobView(id, job);
+  if (!isAsync && view.status === "error") return oops(422, view.error, view.message);
+  return json(view);
 }
 
 async function getJob(env, id) {

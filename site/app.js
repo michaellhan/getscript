@@ -257,7 +257,7 @@ async function run(getTranscript) {
 // (a reload, or the same link pasted later) attaches to it instead of starting over.
 const STAGE_TEXT = { fetch: "Getting the audio…", transcribe: "Transcribing…" };
 async function transcribeLink(u) {
-  let r = await post("/transcribe", { url: u });
+  let r = await post("/transcribe", { url: u, async: true });
   let misses = 0;
   while (r.status === "working") {
     clearTimeout(stepTimer);
