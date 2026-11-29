@@ -680,7 +680,8 @@ async function listProfile(env, platform, username) {
     body: JSON.stringify({ platform, username, limit: 30 }),
   }));
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos.");
+  // No JSON error means the container itself didn't answer properly (often mid-update after a deploy).
+  if (!res.ok) throw fail(res.status, body.error || "list_failed", body.message || "Couldn't list that account's videos just now. Try again in a minute.");
   return body.posts || [];
 }
 
