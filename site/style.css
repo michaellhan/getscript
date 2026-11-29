@@ -74,9 +74,26 @@ footer p { color: var(--muted); font-size: 0.8125rem; line-height: 1.55; max-wid
 h1 { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
 .tagline { margin-top: 0.625rem; color: var(--muted); font-size: 1.0625rem; text-wrap: pretty; }
 
+/* One video | Whole account: what the box below takes. */
+.tabs { margin-top: 2rem; display: flex; gap: 1.5rem; border-bottom: 1px solid var(--rule); }
+.tabs button {
+  position: relative;
+  padding: 0.5rem 0 0.625rem;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  color: var(--muted);
+  transition: color 0.15s ease;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); }
+.tabs button[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--text);
+}
+.busy .tabs button { pointer-events: none; }
+
 /* The one action: a link field and a Check button. */
 .ask {
-  margin-top: 2rem;
+  margin-top: 1rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
@@ -167,7 +184,6 @@ button:disabled { cursor: default; }
 }
 .status:empty { display: none; }
 .status.err { color: var(--error); }
-.busy .alt { display: none; }
 
 .textlink {
   color: var(--text);

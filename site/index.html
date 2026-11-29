@@ -18,7 +18,12 @@
   <main>
     <div class="crumb"><a href="/">← Michael Han</a></div>
     <h1>Script check</h1>
-    <p class="tagline">Was this reel written by AI? Paste an Instagram or TikTok link to find out.</p>
+    <p class="tagline">Was this reel written by AI? Paste an Instagram or TikTok link to find out, or scan a whole account.</p>
+
+    <div class="tabs" role="tablist" aria-label="What to check">
+      <button type="button" role="tab" id="tabOne" aria-selected="true" aria-controls="form">One video</button>
+      <button type="button" role="tab" id="tabAcct" aria-selected="false" aria-controls="form">Whole account</button>
+    </div>
 
     <form id="form" class="ask" autocomplete="off" novalidate>
       <div class="field" id="drop">
@@ -30,8 +35,6 @@
     </form>
     <p class="under">
       <span id="status" class="status" role="status" aria-live="polite"></span>
-      <span id="alt" class="alt">or <label class="textlink" for="file">upload a video</label> · <button id="scanMode" class="textlink" type="button">scan an account</button></span>
-      <input id="file" type="file" accept="video/*,audio/*" hidden>
     </p>
 
     <div id="scanOpts" class="scan-opts" hidden>
@@ -45,7 +48,6 @@
         <label><input type="radio" name="minLen" value="30"><span>30s or longer</span></label>
         <label><input type="radio" name="minLen" value="60"><span>Over a minute</span></label>
       </div>
-      <button id="singleMode" class="textlink" type="button">Check one video instead</button>
     </div>
 
     <p id="resume" class="resume" hidden><span id="resumeWhat"></span> <button id="resumeBtn" class="textlink" type="button">Pick up where you left off</button></p>

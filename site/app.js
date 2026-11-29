@@ -1,7 +1,7 @@
 // Script check: link (or file) -> transcript -> Pangram verdict, via /scriptcheck/api (a Cloudflare Worker).
 const API = "/scriptcheck/api";
 const $ = (id) => document.getElementById(id);
-const form = $("form"), link = $("link"), go = $("go"), file = $("file"), drop = $("drop"), bar = $("bar");
+const form = $("form"), link = $("link"), go = $("go"), drop = $("drop"), bar = $("bar");
 let current = null;   // { text, words, meta }
 let shareUrl = null;  // the saved-check link (?r=<id>) once a verdict is in
 let stepTimer = 0;
@@ -304,22 +304,9 @@ function checkLink(u) {
   run(() => transcribeLink(u));
 }
 
-function checkFile(f) {
-  if (!f) return;
-  if (f.size > 100 * 1024 * 1024) { status("That file is over 100 MB. Try a shorter clip.", true); return; }
-  history.replaceState(null, "", location.pathname);
-  shareUrl = null;
-  link.value = "";
-  syncPaste();
-  $("resume").hidden = true;
-  savePending({ kind: "upload", name: f.name }, true);
-  run(() => post("/upload", f, true).then((t) => ({ ...t, meta: { ...t.meta, uploader: f.name, url: null } })));
-}
-
 /* ---------- wiring ---------- */
 
 form.addEventListener("submit", (e) => { e.preventDefault(); submit(link.value); });
-file.addEventListener("change", () => { checkFile(file.files[0]); file.value = ""; });
 
 // Pasting a reel link into the empty box starts the check straight away.
 const looksLikePost = (s) => /^(https?:\/\/)?([\w-]+\.)*(instagram\.com|tiktok\.com)\//i.test(s.trim());
@@ -328,7 +315,7 @@ link.addEventListener("paste", (e) => {
   if (!link.value.trim() && (looksLikePost(t) || (scanMode && t))) { e.preventDefault(); submit(t); }
 });
 
-// Drag a video (or a link) anywhere onto the page.
+// Drag a link anywhere onto the page.
 let dragDepth = 0;
 document.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; drop.classList.add("drag"); });
 document.addEventListener("dragover", (e) => e.preventDefault());
@@ -337,8 +324,6 @@ document.addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0; drop.classList.remove("drag");
   if (document.body.classList.contains("busy")) return;
-  const f = e.dataTransfer.files?.[0];
-  if (f) return checkFile(f);
   const txt = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
   if (txt) submit(txt);
 });
@@ -638,10 +623,17 @@ function setScanMode(on) {
   link.placeholder = on ? "@handle or profile link" : "Paste a reel or TikTok link";
   link.setAttribute("aria-label", on ? "Account handle or profile link" : "Reel or TikTok link");
   go.textContent = on ? "Scan" : "Check";
+  $("tabOne").setAttribute("aria-selected", String(!on));
+  $("tabAcct").setAttribute("aria-selected", String(on));
   if ($("status").classList.contains("err")) status("");
 }
-$("scanMode").addEventListener("click", () => { setScanMode(true); link.focus(); });
-$("singleMode").addEventListener("click", () => { setScanMode(false); link.focus(); });
+for (const [id, on] of [["tabOne", false], ["tabAcct", true]]) {
+  $(id).addEventListener("click", () => {
+    if (on !== scanMode && link.value.trim()) { link.value = ""; syncPaste(); }
+    setScanMode(on);
+    link.focus();
+  });
+}
 
 const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
 const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "tiktok";
@@ -669,6 +661,7 @@ async function startScan(v) {
 }
 
 async function openScan(id) {
+  setScanMode(true);
   scanning = true;
   busy(true);
   status("Opening the scan…");
