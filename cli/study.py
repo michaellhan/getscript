@@ -4,7 +4,7 @@
   study.py fetch ITEMS.jsonl          download audio only (light; no Whisper)
   study.py transcribe ITEMS.jsonl     transcribe every item, downloading any not fetched yet (free Whisper,
                                       on the Mac mini via cli/remote_whisper.py; here under `heavy` if it's away)
-  study.py check [--max-dollars 10]   send transcripts straight to Pangram (costs money)
+  study.py check [--max-dollars 10]   send transcripts to Pangram's bulk API (costs money; 20% off)
   study.py report                     print rates by group and category
 
 ITEMS.jsonl has one object per line: {"id", "group", "category", "url"} or {..., "audio": "path"}.
@@ -36,6 +36,8 @@ CHECKS = DATA / "checks.jsonl"
 MIN_WORDS = 80
 WORDS_SENT = 150
 DOLLARS_PER_100_WORDS = 0.05
+BULK_DISCOUNT = 0.8  # Pangram's bulk text API: 20% off the per-word price
+BULK_UNITS = 1000    # per bulk request: one unit per started 1,000-word block per item, min one per item
 
 
 def log(msg):
@@ -227,6 +229,8 @@ def cmd_check(args):
         uniq.append(r)
     rows = uniq
     log(f"{len(rows)} to check, ${spent:.2f} spent so far, cap ${args.max_dollars:.2f}")
+    if not args.one_by_one:
+        return check_bulk(rows, key, spent, args.max_dollars)
     for n, r in enumerate(rows, 1):
         text = " ".join(r["text"].split()[:WORDS_SENT])
         c = cost(len(text.split()))
@@ -256,6 +260,77 @@ def cmd_check(args):
         if out.get("error") in ("no_key", "no_credits"):
             log("Pangram can't answer (key or credits); stopping")
             break
+
+
+def _result_row(r, text, v, c):
+    out = {"id": r["id"], "group": r["group"], "category": r.get("category"), "words_sent": len(text.split())}
+    if v.get("error"):
+        out.update(error=v["error"], message=v.get("message"))
+    else:
+        out.update(prediction_short=v.get("prediction_short"), headline=v.get("headline"),
+                   fraction_ai=v.get("fraction_ai"), fraction_ai_assisted=v.get("fraction_ai_assisted"),
+                   fraction_human=v.get("fraction_human"), link=v.get("dashboard_link"),
+                   windows=[{k: w.get(k) for k in ("label", "confidence", "ai_assistance_score")}
+                            for w in v.get("windows") or []],
+                   cost=c)
+    return out
+
+
+def check_bulk(rows, key, spent, cap):
+    """Send the batch through Pangram's bulk API (20% cheaper), in jobs of at most BULK_UNITS units.
+    The dollar cap is applied before anything is sent: rows that would pass it are left for later."""
+    picked = []
+    for r in rows:
+        text = " ".join(r["text"].split()[:WORDS_SENT])
+        c = round(cost(len(text.split())) * BULK_DISCOUNT, 4)
+        if spent + c > cap:
+            log(f"cap: {len(rows) - len(picked)} left for a later run (would pass ${cap:.2f})")
+            break
+        spent += c
+        picked.append((r, text, c))
+    for start in range(0, len(picked), BULK_UNITS):  # WORDS_SENT < 1,000, so each item is one unit
+        job = picked[start:start + BULK_UNITS]
+        sub = _bulk_req("POST", "/bulk", key, {"items": [{"id": r["id"], "text": t} for r, t, _ in job]})
+        if sub.get("error"):
+            log(f"bulk submit failed: {sub['error']} {sub.get('message', '')}")
+            return
+        bid = sub["bulk_id"]
+        log(f"bulk job {bid}: {len(job)} items, est ${sum(c for *_, c in job):.2f}")
+        for f in sub.get("failed_items") or []:
+            log(f"  rejected {f.get('id')}: {f.get('error')}")
+        while True:
+            st = _bulk_req("GET", f"/bulk/{bid}", key)
+            if st.get("status") in ("succeeded", "failed", "partial"):
+                break
+            log(f"  {st.get('status') or st.get('error')}: {st.get('succeeded', 0)}/{len(job)} done")
+            time.sleep(10)
+        results, offset = {}, 0
+        while True:
+            page = _bulk_req("GET", f"/bulk/{bid}/results?offset={offset}&limit=1000", key)
+            for it in page.get("items") or []:
+                results[it.get("id")] = it.get("result")
+            for it in page.get("failed_items") or []:
+                results[it.get("id")] = {"error": "pangram_failed", "message": str(it.get("error"))[:300]}
+            offset += 1000
+            if offset >= (page.get("total_items") or 0):
+                break
+        for r, text, c in job:
+            v = results.get(r["id"]) or {"error": "no_result", "message": f"bulk {bid} returned nothing"}
+            append(CHECKS, _result_row(r, text, v, c))
+        log(f"bulk job {bid}: {st.get('status')}, {st.get('succeeded')} ok, {st.get('failed')} failed")
+
+
+def _bulk_req(method, path, key, body=None):
+    """aicheck._req, but returning {"error"} instead of exiting."""
+    import io
+    import contextlib
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            return aicheck._req(method, path, key, body)
+    except SystemExit:
+        msg = err.getvalue().strip()
+        return {"error": "no_credits" if "402" in msg else "pangram_error", "message": msg[-300:]}
 
 
 def popular_order(rows, tiers=(1_000_000, 100_000, 0)):
@@ -331,6 +406,8 @@ def main():
     c.add_argument("--max-dollars", type=float, default=10.0)
     c.add_argument("--group")
     c.add_argument("--min-views", type=int, default=0)
+    c.add_argument("--one-by-one", action="store_true",
+                   help="one Pangram call per transcript instead of the (20%% cheaper) bulk API")
     c.add_argument("--popular-first", action="store_true",
                    help="most-viewed first, rotating through hashtags (so a cap cuts evenly)")
     sub.add_parser("report")
