@@ -41,8 +41,11 @@ export class Budget extends DurableObject {
     if (body.op === "pangram") {
       const [c = 0, w = 0] = [await this.ctx.storage.get(`pc:${day}`), await this.ctx.storage.get(`pw:${day}`)];
       const words = Number(body.words) || 0;
-      if (body.cap && w + words > body.cap) return Response.json({ ok: false, why: "day" });
-      await this.ctx.storage.put({ [`pc:${day}`]: c + 1, [`pw:${day}`]: w + words });
+      // Separate caps for the owner's batch runs ("admin") and everyone else, so neither drains the other.
+      const bucket = `pw${body.who === "admin" ? "a" : "p"}:${day}`;
+      const b = (await this.ctx.storage.get(bucket)) || 0;
+      if (body.cap && b + words > body.cap) return Response.json({ ok: false, why: "day" });
+      await this.ctx.storage.put({ [`pc:${day}`]: c + 1, [`pw:${day}`]: w + words, [bucket]: b + words });
       return Response.json({ ok: true });
     }
     if (body.op === "report") {
@@ -465,12 +468,17 @@ async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
       ? await allow(env, ip === ADMIN ? ADMIN : "scan", "check", 100000, Number(env.CHECKS_PER_DAY || 150))
       : await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
     if (!gate.ok) throw rateFail(gate);
-    // The hard money cap: Pangram words per UTC day for everyone together, admin and scans included.
+    // The hard money cap: Pangram words per UTC day, one budget for visitors, one for the owner's runs.
     const spend = await (await env.BUDGET.get(env.BUDGET.idFromName("global")).fetch("https://budget/", {
       method: "POST",
-      body: JSON.stringify({ op: "pangram", words: text.split(" ").length, cap: Number(env.PANGRAM_WORDS_PER_DAY || 20000) }),
+      body: JSON.stringify({
+        op: "pangram", words: text.split(" ").length, who: ip === ADMIN ? "admin" : "public",
+        cap: Number(ip === ADMIN ? env.ADMIN_WORDS_PER_DAY || 30000 : env.PANGRAM_WORDS_PER_DAY || 20000),
+      }),
     })).json();
-    if (!spend.ok) throw fail(429, "daily_cap", "The checker hit its daily limit. It resets at midnight UTC.");
+    if (!spend.ok) throw fail(429, "daily_cap", ip === ADMIN
+      ? "Your own daily Pangram budget (ADMIN_WORDS_PER_DAY) is used up. It resets at midnight UTC."
+      : "The checker hit its daily limit. It resets at midnight UTC.");
     const sub = await fetch(`${PANGRAM}/task`, {
       method: "POST", headers,
       body: JSON.stringify({ text, model: env.PANGRAM_MODEL || "pangram-4", public_dashboard_link: true }),
