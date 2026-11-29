@@ -2,7 +2,11 @@
 //
 //   POST /scriptcheck/api/transcribe {url}   reel/TikTok link -> {text, words, meta}
 //   POST /scriptcheck/api/upload    <file>   video/audio file -> {text, words}
-//   POST /scriptcheck/api/check     {text}   -> Pangram verdict (needs the PANGRAM_API_KEY secret)
+//   POST /scriptcheck/api/check     {text, ref?} -> Pangram verdict + saved check id (needs PANGRAM_API_KEY)
+//   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
+//
+// Everything is kept in KV (RESULTS) with no expiry: transcripts by post (t:), verdicts by text
+// hash (p:, so the same words never cost a second Pangram call), and saved checks (r:).
 //
 // Links are downloaded by yt-dlp in a Cloudflare Container (Fetcher), turned into 16 kHz mono MP3,
 // then transcribed by Workers AI Whisper. Pangram is paid per word, so checks are rate-limited per
@@ -55,6 +59,7 @@ export default {
     if (request.method === "GET" && path === "/health") {
       return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY) });
     }
+    if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     try {
@@ -109,10 +114,9 @@ async function transcribeLink(request, env, ctx, ip) {
   if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel or TikTok link.");
 
   const key = postKey(link);
-  const cacheReq = key && new Request(`https://scriptcheck.cache/t/v1/${key}`);
-  if (cacheReq) {
-    const hit = await caches.default.match(cacheReq);
-    if (hit) return json({ ...(await hit.json()), cached: true });
+  if (key) {
+    const hit = await env.RESULTS.get(`t:${key}`, "json");
+    if (hit) return json({ ...hit, ref: key, cached: true });
   }
 
   if (!(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
@@ -131,12 +135,15 @@ async function transcribeLink(request, env, ctx, ip) {
   const audio = await res.arrayBuffer();
   const t = await whisper(env, audio);
   const out = { ...t, meta };
-  if (cacheReq && t.text) {
-    ctx.waitUntil(caches.default.put(cacheReq, new Response(JSON.stringify(out), {
-      headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=1209600" },
-    })));
+  // Short links (vm.tiktok.com/…) have no id in them; the downloader reports the real one.
+  const ref = key || (meta.platform && meta.id ? `${meta.platform}/${meta.id}` : null);
+  if (ref) {
+    const save = [env.RESULTS.put(`t:${ref}`, JSON.stringify(out))];
+    if (meta.platform && meta.id && `${meta.platform}/${meta.id}` !== ref)
+      save.push(env.RESULTS.put(`t:${meta.platform}/${meta.id}`, JSON.stringify(out)));
+    ctx.waitUntil(Promise.all(save));
   }
-  return json(out);
+  return json({ ...out, ref });
 }
 
 async function transcribeUpload(request, env, ip) {
@@ -153,7 +160,10 @@ async function transcribeUpload(request, env, ip) {
     body: request.body,
   }));
   if (!res.ok) return passError(res);
-  return json({ ...(await whisper(env, await res.arrayBuffer())), meta: { platform: "upload" } });
+  const out = { ...(await whisper(env, await res.arrayBuffer())), meta: { platform: "upload" } };
+  const ref = out.text ? `upload/${(await sha256(out.text)).slice(0, 16)}` : null;
+  if (ref) await env.RESULTS.put(`t:${ref}`, JSON.stringify(out));
+  return json({ ...out, ref });
 }
 
 async function passError(res) {
@@ -209,16 +219,16 @@ async function sha256(s) {
 
 async function check(request, env, ctx, ip) {
   if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected yet.");
-  const { text: raw } = await request.json().catch(() => ({}));
+  const { text: raw, ref } = await request.json().catch(() => ({}));
   let text = String(raw || "").replace(/\s+/g, " ").trim();
   const words = text ? text.split(" ") : [];
   if (words.length < 15) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
   let truncated = false;
   if (words.length > MAX_WORDS) { text = words.slice(0, MAX_WORDS).join(" "); truncated = true; }
 
-  const cacheReq = new Request(`https://scriptcheck.cache/p/v1/${await sha256(text)}`);
-  const hit = await caches.default.match(cacheReq);
-  if (hit) return json({ ...(await hit.json()), cached: true });
+  const hash = await sha256(text);
+  const hit = await env.RESULTS.get(`p:${hash}`, "json");
+  if (hit) return json({ ...hit, id: await saveCheck(env, ref, text, hash, hit), cached: true });
 
   if (!(await env.CHECK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
@@ -248,10 +258,8 @@ async function check(request, env, ctx, ip) {
           start: w.start_index, end: w.end_index,
         })),
       };
-      ctx.waitUntil(caches.default.put(cacheReq, new Response(JSON.stringify(out), {
-        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=2592000" },
-      })));
-      return json(out);
+      await env.RESULTS.put(`p:${hash}`, JSON.stringify(out));
+      return json({ ...out, id: await saveCheck(env, ref, text, hash, out) });
     }
   }
   return oops(504, "pangram_timeout", "Pangram took too long. Try again.");
@@ -265,4 +273,33 @@ async function pangramError(res) {
   }[res.status] || ["pangram_error", `Pangram returned an error (${res.status}).`];
   console.error("pangram", res.status, (await res.text()).slice(0, 300));
   return oops(res.status === 401 || res.status === 402 ? 503 : 502, why[0], why[1]);
+}
+
+// A saved check: the verdict Pangram actually gave, the words it judged and, when the client names a
+// transcript we stored (ref) whose script or caption is exactly those words, that post's details.
+// Ids are derived from the inputs, so checking the same thing twice gives the same link.
+async function saveCheck(env, ref, text, hash, verdict) {
+  let meta = null, kind = "text";
+  const r = typeof ref === "string" && /^[a-z]+\/[\w-]{3,80}$/.test(ref) ? ref : null;
+  if (r) {
+    const t = await env.RESULTS.get(`t:${r}`, "json");
+    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    if (t && norm(t.text) === text) { meta = t.meta || null; kind = "transcript"; }
+    else if (t && norm(t.meta?.caption) === text) { meta = t.meta || null; kind = "caption"; }
+  }
+  const id = (await sha256(`${kind === "text" ? "" : r}|${hash}`)).slice(0, 12);
+  const key = `r:${id}`;
+  if (!(await env.RESULTS.get(key))) {
+    await env.RESULTS.put(key, JSON.stringify({
+      id, kind, ref: kind === "text" ? null : r, meta, text, verdict, savedAt: new Date().toISOString(),
+    }));
+  }
+  return id;
+}
+
+async function getResult(env, id) {
+  if (!/^[0-9a-f]{12}$/.test(id)) return oops(404, "not_found", "That saved check doesn't exist.");
+  const r = await env.RESULTS.get(`r:${id}`);
+  if (!r) return oops(404, "not_found", "That saved check doesn't exist (or the link is mistyped).");
+  return new Response(r, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
 }

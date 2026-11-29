@@ -272,3 +272,26 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Recent checks (kept in this browser; each opens its saved result) */
+.recent { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.recent ul { list-style: none; margin-top: 0.5rem; }
+.recent li a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0 0.75rem;
+  padding: 0.55rem 0; text-decoration: none; font-size: 0.9375rem; border-bottom: 1px solid var(--rule);
+}
+.recent li:last-child a { border-bottom: 0; }
+.recent li a:hover .r-title { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.recent .sw { margin-right: 0; }
+.sw.none { background: var(--rule-strong); }
+.r-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-verdict { font-size: 0.8125rem; font-weight: 550; }
+.r-verdict.human { color: var(--human); }
+.r-verdict.mixed { color: var(--assisted); }
+.r-verdict.ai { color: var(--ai); }
+.r-when { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; min-width: 4.5rem; text-align: right; }
+@media (max-width: 480px) {
+  .recent li a { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .r-when { display: none; }
+}
+.sw.mixed { background: var(--assisted-bar); }

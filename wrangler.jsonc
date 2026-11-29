@@ -11,6 +11,11 @@
     { "pattern": "www.michael-han.com/scriptcheck/api/*", "zone_name": "michael-han.com" }
   ],
   "ai": { "binding": "AI" },
+  // Saved results, kept indefinitely: t:<post> transcripts, p:<sha256> Pangram verdicts,
+  // r:<id> saved checks (what ?r=<id> share links open).
+  "kv_namespaces": [
+    { "binding": "RESULTS", "id": "7dcf43c0ae0c4a6da3b5735f537e23ca" }
+  ],
   "containers": [
     // yt-dlp + ffmpeg. basic = 1/4 vCPU, 1 GiB: enough to remux a reel's audio.
     { "class_name": "Fetcher", "image": "./container/Dockerfile", "max_instances": 3, "instance_type": "basic" }

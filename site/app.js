@@ -3,7 +3,7 @@ const API = "/scriptcheck/api";
 const $ = (id) => document.getElementById(id);
 const form = $("form"), link = $("link"), go = $("go"), file = $("file"), drop = $("drop"), bar = $("bar");
 let current = null;   // { text, words, meta }
-let shareUrl = null;  // set for link checks, so the result can be shared
+let shareUrl = null;  // the saved-check link (?r=<id>) once a verdict is in
 let stepTimer = 0;
 
 /* ---------- small helpers ---------- */
@@ -181,7 +181,15 @@ async function judge(text) {
   status("Asking Pangram…");
   progress(96, 12);
   try {
-    const v = await post("/check", { text });
+    const v = await post("/check", { text, ref: current?.ref || null });
+    if (v.id) {
+      const url = new URL(location.href);
+      url.search = "";
+      url.searchParams.set("r", v.id);
+      history.replaceState(null, "", url);
+      shareUrl = url.href;
+      remember(v.id, v, current);
+    }
     showVerdict(v);
     status("");
   } catch (e) {
@@ -221,7 +229,7 @@ function checkLink(u) {
   url.search = "";
   url.searchParams.set("u", u);
   history.replaceState(null, "", url);
-  shareUrl = url.href;
+  shareUrl = null;
   run(() => post("/transcribe", { url: u }));
 }
 
@@ -307,5 +315,90 @@ $("checkCaption").addEventListener("click", async () => {
   busy(false);
 });
 
-const shared = new URLSearchParams(location.search).get("u");
-if (shared) checkLink(shared);
+/* ---------- saved checks ---------- */
+
+const RECENT_KEY = "scriptcheck:recent";
+function loadRecent() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; }
+}
+function titleFor(t) {
+  const m = t?.meta || {};
+  if (m.platform === "upload") return m.uploader || "Uploaded video";
+  if (m.uploader) return m.platform === "tiktok" ? "@" + m.uploader : m.uploader;
+  return "Pasted text";
+}
+function remember(id, v, t) {
+  const short = (v.prediction_short || "").toLowerCase();
+  const item = {
+    id, at: Date.now(),
+    title: titleFor(t) + ($("script-h").textContent === "Caption" ? " (caption)" : ""),
+    headline: v.headline || v.prediction_short || "",
+    tone: short === "ai" ? "ai" : short === "human" ? "human" : short === "mixed" ? "mixed" : "",
+  };
+  const list = [item, ...loadRecent().filter((x) => x.id !== id)].slice(0, 12);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
+  renderRecent();
+}
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  return d < 30 ? `${d} d ago` : new Date(ms).toLocaleDateString();
+}
+function renderRecent() {
+  const list = loadRecent();
+  const box = $("recent"), ul = $("recentList");
+  ul.textContent = "";
+  for (const x of list) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = `?r=${x.id}`;
+    const dot = document.createElement("i");
+    dot.className = "sw " + (x.tone || "none");
+    const name = document.createElement("span");
+    name.className = "r-title"; name.textContent = x.title;
+    const verdict = document.createElement("span");
+    verdict.className = "r-verdict " + x.tone; verdict.textContent = x.headline;
+    const when = document.createElement("span");
+    when.className = "r-when"; when.textContent = ago(x.at);
+    a.append(dot, name, verdict, when);
+    li.append(a);
+    ul.append(li);
+  }
+  box.hidden = list.length === 0;
+}
+$("clearRecent").addEventListener("click", () => {
+  try { localStorage.removeItem(RECENT_KEY); } catch {}
+  renderRecent();
+});
+
+async function openSaved(id) {
+  busy(true);
+  status("Opening the saved check…");
+  try {
+    const res = await fetch(`${API}/result/${encodeURIComponent(id)}`);
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(r.message || "Couldn't open that saved check.");
+    const t = { text: r.text, words: wordCount(r.text || ""), meta: r.meta || {}, ref: r.ref };
+    shareUrl = location.href;
+    showScript(t);
+    if (r.kind === "caption") { $("script-h").textContent = "Caption"; setMeta(t, "Post caption"); $("checkCaption").hidden = true; }
+    if (r.kind === "text") setMeta(t, "Text");
+    if (r.meta?.url) { link.value = r.meta.url; syncPaste(); }
+    showVerdict(r.verdict);
+    remember(id, r.verdict, t);
+    status("");
+  } catch (e) {
+    status(e.message, true);
+  } finally {
+    busy(false);
+  }
+}
+
+renderRecent();
+const params = new URLSearchParams(location.search);
+if (params.get("r")) openSaved(params.get("r"));
+else if (params.get("u")) checkLink(params.get("u"));

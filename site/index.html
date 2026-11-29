@@ -11,7 +11,7 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0e">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2223%22 fill=%22%231c1c1c%22/><circle cx=%2256%22 cy=%2244%22 r=%2228%22 fill=%22%23fafaf9%22/><circle cx=%2240%22 cy=%2260%22 r=%2222%22 fill=%22%231c1c1c%22/></svg>">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="/ph.js?v=20261113-visible" async></script>
 </head>
 <body>
@@ -74,11 +74,19 @@
         <button id="checkCaption" class="textlink caption-link" type="button" hidden>Check the post's caption instead</button>
       </section>
     </section>
+
+    <section id="recent" class="recent" hidden aria-labelledby="recent-h">
+      <div class="script-head">
+        <h2 id="recent-h">Your recent checks</h2>
+        <button id="clearRecent" class="textlink" type="button">Clear</button>
+      </div>
+      <ul id="recentList"></ul>
+    </section>
   </main>
 
   <footer>
     <p>The speech is transcribed with Whisper and the words go to <a href="https://www.pangram.com" target="_blank" rel="noopener">Pangram</a>, which judges the writing, not the voice. It needs about 50 words to be reliable.</p>
   </footer>
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
