@@ -11,16 +11,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, "..", "site", "samples.json")
 # Accounts checked before this batch that belong in the strip too (platform/account id).
 EXTRA = []
-# Of run.py's accounts, the ones that stay in the strip (it's kept to ~10: flagged ones half Instagram,
-# half TikTok, plus a few human ones on each).
-KEEP = ["hormozi", "mrbeast"]
+# Of run.py's accounts, the ones that stay in the strip (none now: big names read as obviously human).
+KEEP = []
 # Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl.
 SCANNED = [
-    # all or mostly AI: 3 Instagram, 3 TikTok
-    "instagram:stickman.timemachine", "instagram:echoes_of_history5", "instagram:lunagraves.creepy",
-    "tiktok:smartmoneysketches", "tiktok:redditstorix0", "tiktok:thrubellaseyes",
-    # human, on TikTok
-    "tiktok:hankgreen1", "tiktok:garyvee",
+    # flagged: big accounts that don't look like AI pages (a "Dr." parenting coach, a face-on finance show)
+    "tiktok:drdeborahparenting", "tiktok:humandisc", "tiktok:mryanpsychology", "tiktok:heartstories14",
+    "instagram:humphreytalks", "instagram:stickman.timemachine",
+    # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
+    "tiktok:ajestories", "tiktok:the.finance.engineer", "instagram:cloudsjoo", "tiktok:market.narratives",
 ]
 
 

@@ -2,26 +2,59 @@
  "updated": "2026-11-29",
  "accounts": [
   {
-   "key": "instagram/7547682342",
-   "platform": "instagram",
-   "name": "Alex Hormozi",
-   "username": "hormozi",
+   "key": "tiktok/7055313633627177989",
+   "platform": "tiktok",
+   "name": "Deborah L Tillman",
+   "username": "drdeborahparenting",
    "reels": 10,
-   "ai": 0,
+   "ai": 10,
    "mixed": 0,
-   "human": 10,
-   "avg_ai": 0.0
+   "human": 0,
+   "avg_ai": 1
   },
   {
-   "key": "instagram/2278169415",
-   "platform": "instagram",
-   "name": "MrBeast",
-   "username": "mrbeast",
-   "reels": 3,
-   "ai": 0,
+   "key": "tiktok/7301325112706630689",
+   "platform": "tiktok",
+   "name": null,
+   "username": "humandisc",
+   "reels": 10,
+   "ai": 10,
    "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.0
+   "human": 0,
+   "avg_ai": 0.9974
+  },
+  {
+   "key": "tiktok/7479277817169134608",
+   "platform": "tiktok",
+   "name": "Mr. Yan Psychology Explained",
+   "username": "mryanpsychology",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.9702
+  },
+  {
+   "key": "tiktok/7664271421943120918",
+   "platform": "tiktok",
+   "name": "Heartstories",
+   "username": "heartstories14",
+   "reels": 9,
+   "ai": 7,
+   "mixed": 0,
+   "human": 2,
+   "avg_ai": 0.5421
+  },
+  {
+   "key": "instagram/39381231107",
+   "platform": "instagram",
+   "name": "Humphrey Yang",
+   "username": "humphreytalks",
+   "reels": 13,
+   "ai": 7,
+   "mixed": 0,
+   "human": 6,
+   "avg_ai": 0.475
   },
   {
    "key": "instagram/72545614927",
@@ -35,81 +68,48 @@
    "avg_ai": 0.971
   },
   {
-   "key": "instagram/34768837751",
-   "platform": "instagram",
-   "name": "Echoes Of History",
-   "username": "echoes_of_history5",
-   "reels": 4,
-   "ai": 4,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 1
-  },
-  {
-   "key": "instagram/41502786051",
-   "platform": "instagram",
-   "name": "Luna Graves | Creepy Facts",
-   "username": "lunagraves.creepy",
-   "reels": 7,
-   "ai": 5,
-   "mixed": 0,
-   "human": 2,
-   "avg_ai": 0.7143
-  },
-  {
-   "key": "tiktok/7601295882119218199",
+   "key": "tiktok/7541916504066016278",
    "platform": "tiktok",
-   "name": "SmartMoney Sketches",
-   "username": "smartmoneysketches",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 1
-  },
-  {
-   "key": "tiktok/7703090989459833878",
-   "platform": "tiktok",
-   "name": "Reddit Storix",
-   "username": "redditstorix0",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9992
-  },
-  {
-   "key": "tiktok/7356113632629064750",
-   "platform": "tiktok",
-   "name": "Bella Moreno",
-   "username": "thrubellaseyes",
-   "reels": 10,
-   "ai": 7,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.7
-  },
-  {
-   "key": "tiktok/112538014098092032",
-   "platform": "tiktok",
-   "name": "Hank Green",
-   "username": "hankgreen1",
-   "reels": 18,
+   "name": "AJE",
+   "username": "ajestories",
+   "reels": 5,
    "ai": 0,
    "mixed": 0,
-   "human": 18,
+   "human": 5,
    "avg_ai": 0.0
   },
   {
-   "key": "tiktok/17309235",
+   "key": "tiktok/6985396833031980038",
    "platform": "tiktok",
-   "name": "GaryVee",
-   "username": "garyvee",
+   "name": "Imran | The Finance Engineer",
+   "username": "the.finance.engineer",
    "reels": 10,
    "ai": 0,
    "mixed": 0,
    "human": 10,
    "avg_ai": 0.0
+  },
+  {
+   "key": "instagram/447302401",
+   "platform": "instagram",
+   "name": "clouds \u2601\ufe0f\u2728",
+   "username": "cloudsjoo",
+   "reels": 9,
+   "ai": 1,
+   "mixed": 0,
+   "human": 8,
+   "avg_ai": 0.0229
+  },
+  {
+   "key": "tiktok/7570877771967513631",
+   "platform": "tiktok",
+   "name": "Market Narratives",
+   "username": "market.narratives",
+   "reels": 10,
+   "ai": 1,
+   "mixed": 0,
+   "human": 9,
+   "avg_ai": 0.1
   }
  ]
 }
