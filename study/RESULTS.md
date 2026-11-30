@@ -6,7 +6,7 @@
 
 541 reels, one per creator, all posted in the last 120 days with at least 10,000 views (median ≈ 335k).
 Speech was transcribed with Whisper, and the first 150 words of each went to Pangram (`pangram-4`). The
-whole study, including the pilot and the controls, cost $48.69 in Pangram credits. Runner: `cli/study.py`;
+whole study, including the pilot and the controls, cost $54.05 in Pangram credits. Runner: `cli/study.py`;
 data in `study/data/` (gitignored).
 
 ## Headline
@@ -25,7 +25,9 @@ Brackets are 95% Wilson intervals.
 
 | Set | n | Flagged AI |
 |---|---|---|
-| Pre-ChatGPT posts (before 2022-11-30) by @history, Hank Green, astro_alexandra, Humphrey Yang, Her First $100K | 33 | **0** (95% upper bound ≈ 10%) |
+| Pre-ChatGPT posts (before 2022-11-30) by @history, Hank Green, astro_alexandra, Humphrey Yang, Her First $100K | 33 | **0** |
+| Pre-ChatGPT posts by 40 creators from this sample (up to 4 each, any size of account, same niches) | 76 | **0** (1 "Mostly Human") |
+| **All pre-ChatGPT speech** | **109** | **0** (95% upper bound ≈ 3.4%) |
 | AI-written reel scripts (Claude), voiced with TTS, then transcribed | 20 | **20** (95% lower bound ≈ 84%) |
 
 ## By niche (n per tag is small, so read these as directional)
@@ -60,8 +62,11 @@ or work (true crime, cooking, investing) come out mostly human.
   (22%).
 - **Not a real For You feed.** Hashtag top pages lean toward posts TikTok is already promoting.
 - **TikTok only.** Instagram has no logged-out hashtag pages.
-- **The false-positive control is small** (33 posts, from polished creators). A larger, more amateur
-  pre-2022 baseline is the obvious next step.
+- **The false-positive control is 109 posts from 45 creators.** It rules out a false-positive rate above
+  ~3.4%, so it can't explain a 30% rate, but it doesn't prove the rate is zero. Only 53 of the 549 sampled
+  creators were posting before ChatGPT (most of these accounts are newer), and only 76 of their 193 old
+  posts had 80+ spoken words. One likely false positive is known: a finance creator flagged here whose
+  10-video account scans come out 0/10 on TikTok and 1/10 on Instagram.
 - **"AI-written" ≠ "fake".** Many of these are TTS narrations of AI-written stories. A creator may also
   have used AI to tidy a script they wrote, which is why the part-AI verdicts are reported separately.
 - The first 150 words decide each verdict. The 51 pilot reels used full transcripts; all others used the
