@@ -18,6 +18,9 @@ SCANNED = [
     # flagged: big accounts that don't look like AI pages (a "Dr." parenting coach, a face-on finance show)
     "tiktok:drdeborahparenting", "tiktok:humandisc", "tiktok:mryanpsychology", "tiktok:heartstories14",
     "instagram:humphreytalks", "instagram:stickman.timemachine",
+    # real people on camera: a midwife's food series (all AI), a student activist (personal reels human,
+    # explainers AI)
+    "instagram:raquels.pantry", "instagram:nigel.tatem",
     # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
     "tiktok:ajestories", "tiktok:the.finance.engineer", "instagram:cloudsjoo", "tiktok:market.narratives",
 ]
