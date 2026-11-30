@@ -5,13 +5,19 @@
 #   api   `wrangler deploy` of the Worker behind /scriptcheck/api/*. The container (yt-dlp + ffmpeg)
 #         is rebuilt only when container/ changed since the last deploy from this machine; otherwise
 #         it uses --containers-rollout=none (no Docker, much faster).
-# Then pushes this repo. Refuses to run with uncommitted changes, since the page's cache-busting
-# version is the commit.
+# Then pushes this repo. Refuses to run with uncommitted changes in what it ships (site/ for page;
+# the Worker and container for api), since the page's cache-busting version is the commit. Other
+# uncommitted files (e.g. a sample batch another session is running) don't block it.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WHAT="${1:-all}"
 cd "$HERE"
-git diff --quiet HEAD -- || { echo "Commit your changes first; not deploying."; exit 1; }
+case "$WHAT" in
+  page) SHIPS=(site) ;;
+  api) SHIPS=(worker.js wrangler.jsonc container package.json) ;;
+  *) SHIPS=(site worker.js wrangler.jsonc container package.json) ;;
+esac
+git diff --quiet HEAD -- "${SHIPS[@]}" || { echo "Commit your changes to ${SHIPS[*]} first; not deploying."; exit 1; }
 VER="$(git rev-parse --short HEAD)"
 
 deploy_page() {
