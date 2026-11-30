@@ -26,7 +26,7 @@ function busy(on) {
   go.disabled = on; link.disabled = on;
   go.textContent = on ? (scanning ? "Scanning…" : "Checking…") : (scanMode ? "Scan" : "Check");
   if (on) {
-    $("samples").hidden = true; $("study").hidden = true;
+    $("samples").hidden = true; $("study").hidden = true; placeRecent();
     progress(0, 0);
     void bar.offsetWidth; // restart from zero
   } else {
@@ -568,7 +568,23 @@ function renderRecent() {
     ul.append(li);
   }
   box.hidden = list.length === 0;
+  const more = $("moreRecent"), extra = list.length - RECENT_SHOWN;
+  more.hidden = extra <= 0 || box.classList.contains("open");
+  more.textContent = `Show ${extra} more`;
 }
+// Narrow screens: the list sits right under the form on the landing page (first few, the rest
+// behind "Show more") and moves below a result once one is open. Wide screens: it hangs in a
+// sticky column beside the page wherever it is in the DOM (see style.css).
+const RECENT_SHOWN = 3;
+function placeRecent() {
+  const box = $("recent");
+  if (!$("study").hidden) $("study").before(box);
+  else document.querySelector("main").append(box);
+}
+$("moreRecent").addEventListener("click", () => {
+  $("recent").classList.add("open");
+  $("moreRecent").hidden = true;
+});
 $("clearRecent").addEventListener("click", () => {
   try { localStorage.removeItem(RECENT_KEY); } catch {}
   renderRecent();
@@ -714,7 +730,7 @@ function scanWho(s) {
 function renderScan(s) {
   const r = s.report;
   const running = s.status === "listing" || s.status === "running";
-  $("result").hidden = true; $("account").hidden = true; $("samples").hidden = true; $("study").hidden = true;
+  $("result").hidden = true; $("account").hidden = true; $("samples").hidden = true; $("study").hidden = true; placeRecent();
   $("scan").hidden = false;
   document.title = `${scanWho(s)} · Script check`;
   $("scanName").textContent = scanWho(s);
@@ -899,7 +915,7 @@ else if (params.get("u")) {
   if (p && p.u === params.get("u") && p.text) resume();
   else checkLink(params.get("u"));
 } else {
-  $("study").hidden = false;
+  $("study").hidden = false; placeRecent();
   renderSamples();
   const p = loadPending();
   if (p) {
