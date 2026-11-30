@@ -373,8 +373,22 @@ def garbled(text):
     return odd >= 3
 
 
+EXCLUDED = DATA.parent / "excluded.json"  # hand-screened non-scripts (garbage, songs), left out of the counts
+
+
+def wilson(k, n, z=1.96):
+    """95% Wilson interval for k of n, in percent."""
+    if not n:
+        return 0.0, 0.0
+    p, d = k / n, 1 + z * z / n
+    c, r = p + z * z / (2 * n), z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5)
+    return 100 * (c - r) / d, 100 * (c + r) / d
+
+
 def cmd_report(args):
     bad = {r["id"] for r in load(TRANSCRIPTS) if garbled(r.get("text", ""))}
+    if EXCLUDED.exists():
+        bad |= {k for k in json.loads(EXCLUDED.read_text()) if not k.startswith("_")}
     checks = {c["id"]: c for c in load(CHECKS) if not c.get("error") and c["id"] not in bad}
     by = defaultdict(lambda: defaultdict(int))
     for c in checks.values():
@@ -386,6 +400,17 @@ def cmd_report(args):
         d = by[key]
         pct = lambda k: f"{d[k] / d['n']:.0%}"
         print(f"{key:44} {d['n']:>4} {pct('ai'):>6} {pct('mixed'):>8} {pct('human'):>6}")
+    views = {r["id"]: int(r.get("views") or 0) for r in load(TRANSCRIPTS)}
+    cur = [c for c in checks.values() if c["group"] == "current"]
+    print(f"\ncurrent reels by views          n   AI (95% CI)       AI or part AI (95% CI)")
+    for name, lo, hi in (("all", 0, 1e18), ("10k-100k", 1e4, 1e5), ("100k-1M", 1e5, 1e6), ("1M+", 1e6, 1e18),
+                         ("100k+", 1e5, 1e18)):
+        rs = [c for c in cur if lo <= views.get(c["id"], 0) < hi]
+        a = sum(label(c) == "ai" for c in rs)
+        m = a + sum(label(c) == "mixed" for c in rs)
+        if rs:
+            print(f"{name:28} {len(rs):>4}  {a / len(rs):4.0%} ({wilson(a, len(rs))[0]:.0f}-{wilson(a, len(rs))[1]:.0f}%)"
+                  f"      {m / len(rs):4.0%} ({wilson(m, len(rs))[0]:.0f}-{wilson(m, len(rs))[1]:.0f}%)")
     spent = sum(c.get("cost", 0) for c in load(CHECKS))
     print(f"\n{len(checks)} checks, about ${spent:.2f} spent")
 
