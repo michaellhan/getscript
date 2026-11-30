@@ -17,6 +17,7 @@ http.createServer(async (req, res) => {
     const body = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise(r => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => r(Buffer.concat(c))); });
     const headers = { 'content-type': req.headers['content-type'] || '' };
     if (req.headers.authorization) headers.authorization = req.headers.authorization;
+    if (req.headers['x-admin-token']) headers['x-admin-token'] = req.headers['x-admin-token'];
     try {
       const up = await fetch(LIVE + url.pathname + url.search, { method: req.method, headers, body });
       res.writeHead(up.status, { 'Content-Type': up.headers.get('content-type') || 'application/json' });

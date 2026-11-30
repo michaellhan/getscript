@@ -428,3 +428,6 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
 .teaser-link:hover .teaser-more { text-decoration-color: currentColor; }
 .teaser-link:hover .teaser-line { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .study-teaser + .samples { margin-top: 2.5rem; }
+
+/* owner mode (?admin=<token>): a quiet reminder under the form */
+.owner-note { margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--muted, #888); }

@@ -1,5 +1,17 @@
 // Script check: link (or file) -> transcript -> Pangram verdict, via /scriptcheck/api (a Cloudflare Worker).
 const API = "/scriptcheck/api";
+// Owner mode: open the page once with ?admin=<ADMIN_TOKEN> (?admin=off to stop) and this browser sends the
+// token, which skips the visitor rate limits. The owner's own daily Pangram cap (ADMIN_WORDS_PER_DAY) still applies.
+const OWNER_KEY = "scriptcheck-admin";
+const owner = (() => {
+  const q = new URLSearchParams(location.search), t = q.get("admin");
+  try {
+    if (t === "off") localStorage.removeItem(OWNER_KEY);
+    else if (t) localStorage.setItem(OWNER_KEY, t);
+  } catch {}
+  if (t !== null) { q.delete("admin"); history.replaceState(null, "", location.pathname + (q.size ? "?" + q : "") + location.hash); }
+  try { return localStorage.getItem(OWNER_KEY) || ""; } catch { return ""; }
+})();
 const $ = (id) => document.getElementById(id);
 const form = $("form"), link = $("link"), go = $("go"), drop = $("drop"), bar = $("bar");
 let current = null;   // { text, words, meta }
@@ -41,7 +53,7 @@ async function post(path, body, isFile = false) {
   try {
     res = await fetch(API + path, {
       method: "POST",
-      headers: { "Content-Type": isFile ? "application/octet-stream" : "application/json" },
+      headers: { "Content-Type": isFile ? "application/octet-stream" : "application/json", ...(owner && { "x-admin-token": owner }) },
       body: isFile ? body : JSON.stringify(body),
     });
   } catch {
@@ -905,6 +917,12 @@ async function renderSamples() {
 }
 
 renderRecent();
+if (owner) {
+  const note = document.createElement("p");
+  note.className = "owner-note";
+  note.innerHTML = 'Owner mode: rate limits off (your daily Pangram cap still applies). <a href="?admin=off">Turn off</a>';
+  form.after(note);
+}
 const params = new URLSearchParams(location.search);
 if (params.get("s")) openScan(params.get("s"));
 else if (params.get("a")) openAccount(params.get("a"));
