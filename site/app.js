@@ -26,7 +26,7 @@ function busy(on) {
   go.disabled = on; link.disabled = on;
   go.textContent = on ? (scanning ? "Scanning…" : "Checking…") : (scanMode ? "Scan" : "Check");
   if (on) {
-    $("samples").hidden = true;
+    $("samples").hidden = true; $("study").hidden = true;
     progress(0, 0);
     void bar.offsetWidth; // restart from zero
   } else {
@@ -714,7 +714,7 @@ function scanWho(s) {
 function renderScan(s) {
   const r = s.report;
   const running = s.status === "listing" || s.status === "running";
-  $("result").hidden = true; $("account").hidden = true; $("samples").hidden = true;
+  $("result").hidden = true; $("account").hidden = true; $("samples").hidden = true; $("study").hidden = true;
   $("scan").hidden = false;
   document.title = `${scanWho(s)} · Script check`;
   $("scanName").textContent = scanWho(s);
@@ -899,6 +899,7 @@ else if (params.get("u")) {
   if (p && p.u === params.get("u") && p.text) resume();
   else checkLink(params.get("u"));
 } else {
+  $("study").hidden = false;
   renderSamples();
   const p = loadPending();
   if (p) {

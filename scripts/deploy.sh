@@ -26,6 +26,9 @@ deploy_page() {
   # Cloudflare caches .js/.css/.json for hours: tag each with the commit so every deploy loads fresh.
   sed -E -i '' "s#(style\.css|app\.js)\?v=[^\"]*#\1?v=$VER#g" "$WORK/site/scriptcheck/index.html"
   sed -E -i '' "s#samples\.json\?v=[^\"]*#samples.json?v=$VER#g" "$WORK/site/scriptcheck/app.js"
+  # The study page (study/): its css/js and data.json the same way.
+  sed -E -i '' "s#(style\.css|study\.css|study\.js)\?v=[^\"]*#\1?v=$VER#g" "$WORK/site/scriptcheck/study/index.html"
+  sed -E -i '' "s#data\.json\?v=[^\"]*#data.json?v=$VER#g" "$WORK/site/scriptcheck/study/study.js"
   cd "$WORK/site"
   git add -A scriptcheck
   if git diff --cached --quiet; then

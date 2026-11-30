@@ -9,7 +9,9 @@ never edit it there, it is overwritten on every deploy.
 
 ## Layout
 
-- `site/` — the page (`index.html`, `app.js`, `style.css`, `samples.json`). Uses the site-wide `/ph.js`
+- `site/` — the page (`index.html`, `app.js`, `style.css`, `samples.json`), plus `site/study/`, the study
+  findings page (`/scriptcheck/study/`; its `data.json` is written by `study/build_page.py`, results in
+  `study/RESULTS.md`). Uses the site-wide `/ph.js`
   (PostHog) and links home to `/`, both served by the website repo.
 - `worker.js`, `wrangler.jsonc` — Cloudflare Worker on the route `www.michael-han.com/scriptcheck/api/*`,
   with KV `RESULTS`, Durable Objects (Fetcher, Budget, Jobs, Accounts, Scans) and Workers AI.
