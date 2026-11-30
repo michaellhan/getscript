@@ -1,7 +1,7 @@
 // Script check: link (or file) -> transcript -> Pangram verdict, via /scriptcheck/api (a Cloudflare Worker).
 const API = "/scriptcheck/api";
-// Owner mode: open the page once with ?admin=<ADMIN_TOKEN> (?admin=off to stop) and this browser sends the
-// token, which skips the visitor rate limits. The owner's own daily Pangram cap (ADMIN_WORDS_PER_DAY) still applies.
+// Owner mode: open the page once with ?admin=<password> (the Worker secret BYPASS_PASSWORD, or ADMIN_TOKEN;
+// ?admin=off to stop) and this browser sends it, which skips the visitor rate limits. The owner's own daily Pangram cap (ADMIN_WORDS_PER_DAY) still applies.
 const OWNER_KEY = "scriptcheck-admin";
 const owner = (() => {
   const q = new URLSearchParams(location.search), t = q.get("admin");

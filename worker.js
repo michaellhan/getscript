@@ -101,8 +101,12 @@ export default {
     if (request.method === "GET" && path.startsWith("/scan/")) return getScan(env, decodeURIComponent(path.slice(6)));
     if (request.method !== "POST") return oops(405, "method", "POST only.");
     // Owner's batch runs (the sample accounts) send ADMIN_TOKEN and skip the visitor limits.
-    const admin = Boolean(env.ADMIN_TOKEN) && request.headers.get("x-admin-token") === env.ADMIN_TOKEN;
-    const ip = admin ? ADMIN : request.headers.get("CF-Connecting-IP") || "unknown";
+    const sent = request.headers.get("x-admin-token");
+    const admin = Boolean(env.ADMIN_TOKEN) && sent === env.ADMIN_TOKEN;
+    // The page's owner mode (?admin=<password>) may send BYPASS_PASSWORD instead: it skips the visitor
+    // limits like the token (same daily ADMIN_WORDS_PER_DAY cap) but doesn't open the /admin endpoints.
+    const bypass = admin || (Boolean(env.BYPASS_PASSWORD) && sent === env.BYPASS_PASSWORD);
+    const ip = bypass ? ADMIN : request.headers.get("CF-Connecting-IP") || "unknown";
     try {
       if (path === "/transcribe") return await transcribeLink(request, env, ctx, ip);
       if (path === "/upload") return await transcribeUpload(request, env, ip);
