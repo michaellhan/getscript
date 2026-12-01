@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-30",
+ "updated": "2026-12-01",
  "accounts": [
   {
    "key": "tiktok/7055313633627177989",
@@ -88,6 +88,28 @@
    "mixed": 0,
    "human": 10,
    "avg_ai": 0.1993
+  },
+  {
+   "key": "instagram/64649620099",
+   "platform": "instagram",
+   "name": "fatimah",
+   "username": "fatimahs.guide",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.9855
+  },
+  {
+   "key": "instagram/41387735626",
+   "platform": "instagram",
+   "name": "Korbi Explains",
+   "username": "korbi.explains",
+   "reels": 10,
+   "ai": 9,
+   "mixed": 0,
+   "human": 1,
+   "avg_ai": 0.8964
   },
   {
    "key": "tiktok/7541916504066016278",

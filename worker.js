@@ -803,6 +803,10 @@ async function listInstagram(env, username, admin) {
   const raw = await res.text();
   if (!res.ok) {
     console.error("apify", res.status, raw.slice(0, 300));
+    // Out of credit (402), or the free plan's monthly usage spent (403 platform-feature-disabled): say what
+    // still works instead of "something broke".
+    if (res.status === 402 || (res.status === 403 && raw.includes("platform-feature-disabled")))
+      throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account.");
     const why = res.status === 401 ? "Apify rejected its token." : res.status === 402 ? "The Apify account is out of credit." : res.status === 408 ? "Instagram took too long to answer." : `Apify returned an error (${res.status}).`;
     throw Object.assign(fail(502, "list_failed", `Couldn't list that Instagram account: ${why}`), { detail: `${res.status} ${raw.slice(0, 200)}` });
   }
