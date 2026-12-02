@@ -16,7 +16,8 @@ never edit it there, it is overwritten on every deploy.
 - `worker.js`, `wrangler.jsonc` — Cloudflare Worker on the route `www.michael-han.com/scriptcheck/api/*`,
   with KV `RESULTS`, Durable Objects (Fetcher, Budget, Jobs, Accounts, Scans) and Workers AI.
   Scans (`POST /scan`, page `?s=<id>`) list an account's newest videos (TikTok: the container's `/list`;
-  Instagram: Apify's Instagram Reel Scraper, secret `APIFY_TOKEN`, ~5 cents a scan) and check up to 10,
+  Instagram: ScrapeCreators' reels API, secret `SCRAPECREATORS_API_KEY`, ~0.5 cents a listing; falls back to
+  Apify's Instagram Reel Scraper, secret `APIFY_TOKEN`, ~13 cents, when that has no key, credit or answer) and check up to 10,
   averaging the verdicts overall and by length.
 - `container/` — yt-dlp + ffmpeg container the Worker calls to fetch audio.
 - `cli/` — `aicheck` (Whisper on the Mac mini, else local, + Pangram, uses `cli/.venv`) and `study.py` (the
@@ -37,8 +38,9 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
 - Owner mode on the page: type the password into the "Owner" button in the bottom-right corner (checked by
   `POST /owner`), or open the page once with `?admin=<password>` (Worker secret `BYPASS_PASSWORD`, set with
   `npx wrangler secret put BYPASS_PASSWORD`; the `.admin_token` works too) and that browser sends it, skipping the visitor rate limits (`?admin=off` turns it off). `ADMIN_WORDS_PER_DAY` still caps it.
-- Secret `APIFY_TOKEN` (Instagram scans): `npx wrangler secret put APIFY_TOKEN`. Without it, Instagram
-  handles are told to paste reel links instead.
+- Secrets for Instagram scans: `npx wrangler secret put SCRAPECREATORS_API_KEY` (tried first) and
+  `npx wrangler secret put APIFY_TOKEN` (fallback). With neither, Instagram handles are told to paste reel
+  links instead.
 
 ## Pangram spend
 

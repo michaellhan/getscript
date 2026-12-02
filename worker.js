@@ -96,7 +96,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/scriptcheck\/api/, "");
     if (request.method === "GET" && path === "/health") {
-      return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY), instagram: Boolean(env.APIFY_TOKEN) });
+      return json({ ok: true, pangram: Boolean(env.PANGRAM_API_KEY), instagram: igListing(env) });
     }
     if (request.method === "GET" && path.startsWith("/result/")) return getResult(env, path.slice(8));
     if (request.method === "GET" && path.startsWith("/account/")) return getAccount(env, path.slice(9));
@@ -744,7 +744,7 @@ async function getResult(env, id) {
 // Durable Object driven by its alarm, so it finishes even if the visitor leaves. Transcripts and
 // verdicts go through the same caches as single checks, so videos checked before cost nothing.
 // Scan ids are readable and per day: tiktok-<user>-<min seconds>[t = top]-<yyyymmdd>, or links-<hash> for a
-// pasted list of links. Instagram profiles are listed through Apify (listInstagram), TikTok's by yt-dlp.
+// pasted list of links. Instagram profiles are listed through ScrapeCreators or Apify (listInstagram), TikTok's by yt-dlp.
 const SCAN_TARGET = 10;       // verdicts wanted
 const SCAN_MAX_TRIES = 16;    // videos tried at most (some have no speech, or are too long)
 const SCAN_PARALLEL = 2;
@@ -780,11 +780,11 @@ async function startScan(request, env, ip) {
       const h = input.replace(/^@/, "");
       if (!/^[\w.]{1,30}$/.test(h)) return oops(400, "bad_handle", "Type an @handle, or paste a profile link.");
       // A bare handle doesn't say which platform: "auto" looks on both (resolveHandle), unless the
-      // visitor picked one. Without Apify, Instagram can't be listed, so auto means TikTok.
+      // visitor picked one. Without a lister (ScrapeCreators or Apify), Instagram can't be listed, so auto means TikTok.
       const pick = ["tiktok", "instagram"].includes(body.platform) ? body.platform : "auto";
-      who = { platform: pick === "auto" && !env.APIFY_TOKEN ? "tiktok" : pick, username: h.toLowerCase() };
+      who = { platform: pick === "auto" && !igListing(env) ? "tiktok" : pick, username: h.toLowerCase() };
     }
-    if (who.platform === "instagram" && !env.APIFY_TOKEN)
+    if (who.platform === "instagram" && !igListing(env))
       return oops(422, "ig_profiles", "Instagram won't list an account's reels without a login. Paste several of their reel links into the box instead, and they'll be checked together.");
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     init = { id: `${who.platform}-${who.username}-${min}${sort === "top" ? "t" : ""}-${day}`, ...who, min, sort };
@@ -851,14 +851,89 @@ async function listProfile(env, platform, username, admin) {
   return body.posts || [];
 }
 
-// Instagram won't list a profile's reels without a login, so this asks Apify's Instagram Reel Scraper
-// (apify~instagram-reel-scraper, pay per reel: about $0.0026 each, so ~13 cents for 50). Capped per day
-// for everyone together (IG_LISTS_PER_DAY) and per run (maxTotalChargeUsd). Needs the APIFY_TOKEN secret.
+// Instagram won't list a profile's reels without a login, so a paid lister does it. ScrapeCreators first
+// (listInstagramSC: 1 credit, about a tenth of a cent, per page of reels); if it has no key, is out of
+// credit or fails, Apify's Instagram Reel Scraper (listInstagramApify). Listings are cached 6 hours (il:).
+const igListing = (env) => Boolean(env.SCRAPECREATORS_API_KEY || env.APIFY_TOKEN);
+
 async function listInstagram(env, username, admin) {
-  if (!env.APIFY_TOKEN) throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead.");
+  if (!igListing(env)) throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead.");
   const cacheKey = `il:${username}`;
   const cached = await env.RESULTS.get(cacheKey, "json");
   if (cached) return cached;
+  let posts = null, scErr = null;
+  if (env.SCRAPECREATORS_API_KEY) {
+    try { posts = await listInstagramSC(env, username, admin); }
+    catch (e) {
+      // A missing or private account is an answer, not a failure: Apify would say the same.
+      if (e?.code === "no_account") throw e;
+      console.error("scrapecreators", e?.detail || e?.message || e);
+      scErr = e;
+    }
+  }
+  if (!posts) {
+    if (!env.APIFY_TOKEN) throw scErr?.code === "daily_cap" ? scErr
+      : fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account.");
+    posts = await listInstagramApify(env, username, admin);
+  }
+  await env.RESULTS.put(cacheKey, JSON.stringify(posts), { expirationTtl: 6 * 3600 });
+  return posts;
+}
+
+// ScrapeCreators' reels endpoint (GET /v1/instagram/user/reels, header x-api-key): reels only, newest
+// first, pinned ones left out, no captions (the check fills the title in later from yt-dlp). Pages through
+// paging_info.max_id until SCAN_LIST reels. Capped per day for everyone together (SC_LISTS_PER_DAY).
+async function listInstagramSC(env, username, admin) {
+  const gate = await allow(env, admin ? ADMIN : "scrapecreators", "sclist", 100000, Number(env.SC_LISTS_PER_DAY || 300));
+  if (!gate.ok) throw fail(429, "daily_cap", "Instagram scans hit their daily limit. It resets at midnight UTC; TikTok scans still work.");
+  const posts = [], seen = new Set();
+  let maxId = null;
+  for (let page = 0; page < 6 && posts.length < SCAN_LIST; page++) {
+    const q = new URLSearchParams({ handle: username });
+    if (maxId) q.set("max_id", maxId);
+    const res = await fetch(`https://api.scrapecreators.com/v1/instagram/user/reels?${q}`, {
+      headers: { "x-api-key": env.SCRAPECREATORS_API_KEY },
+      signal: AbortSignal.timeout(60e3),
+    });
+    const raw = await res.text();
+    let body = {};
+    try { body = JSON.parse(raw); } catch {}
+    const detail = `${res.status} ${raw.slice(0, 200)}`;
+    const gone = res.status === 404 || res.status === 403 || Number(body.errorStatus) === 404;
+    if (gone && page === 0) {
+      throw Object.assign(fail(404, "no_account", /private|restricted/i.test(body.message || "")
+        ? `@${username}'s account is private.` : `Couldn't find reels from an Instagram account called @${username} (check the spelling).`), { detail });
+    }
+    if (!res.ok || body.success === false) {
+      if (posts.length) break; // keep what the earlier pages gave
+      const why = res.status === 401 ? "bad key" : res.status === 402 ? "out of credit" : `error ${res.status}`;
+      throw Object.assign(fail(502, "list_failed", `ScrapeCreators: ${why}`), { detail });
+    }
+    for (const it of body.items || []) {
+      const m = it?.media || it;
+      if (!m?.code || seen.has(m.code)) continue;
+      seen.add(m.code);
+      const cap = typeof m.caption === "string" ? m.caption : m.caption?.text || "";
+      posts.push({
+        id: m.code,
+        url: `https://www.instagram.com/reel/${m.code}/`,
+        duration: typeof m.video_duration === "number" ? Math.round(m.video_duration) : null,
+        views: m.play_count ?? m.ig_play_count ?? m.view_count ?? null,
+        timestamp: Number(m.taken_at) || (m.created_at ? Math.floor(Date.parse(m.created_at) / 1000) || null : null),
+        title: String(cap).replace(/\s+/g, " ").trim().slice(0, 140),
+        name: m.user?.full_name || m.owner?.full_name || null,
+      });
+    }
+    maxId = body.paging_info?.max_id;
+    if (!maxId || body.paging_info?.more_available === false) break;
+  }
+  if (!posts.length) throw fail(404, "no_account", `Couldn't find reels from an Instagram account called @${username} (check the spelling).`);
+  return posts.slice(0, SCAN_LIST);
+}
+
+// Apify's Instagram Reel Scraper (apify~instagram-reel-scraper, pay per reel: about $0.0026 each, so ~13
+// cents for 50). Capped per day for everyone together (IG_LISTS_PER_DAY) and per run (maxTotalChargeUsd).
+async function listInstagramApify(env, username, admin) {
   const gate = await allow(env, admin ? ADMIN : "apify", "iglist", 100000, Number(env.IG_LISTS_PER_DAY || 40));
   if (!gate.ok) throw fail(429, "daily_cap", "Instagram scans hit their daily limit. It resets at midnight UTC; TikTok scans still work.");
   const limit = SCAN_LIST;
@@ -901,13 +976,12 @@ async function listInstagram(env, username, admin) {
       title: String(i.caption || "").replace(/\s+/g, " ").trim().slice(0, 140),
       name: i.ownerFullName || null,
     }));
-  await env.RESULTS.put(cacheKey, JSON.stringify(posts), { expirationTtl: 6 * 3600 });
   return posts;
 }
 
 // A bare @handle: list it on TikTok and Instagram at once. On one only → scan that one. On both → the
 // visitor chooses (the same handle is often a different person on each), and the Instagram listing is
-// cached (il:) so choosing it doesn't pay Apify twice.
+// cached (il:) so choosing it doesn't pay for the listing twice.
 async function resolveHandle(env, username, admin) {
   const tries = ["tiktok", "instagram"];
   const got = await Promise.allSettled(tries.map((p) => listProfile(env, p, username, admin)));
