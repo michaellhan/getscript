@@ -2,7 +2,8 @@
 //
 //   POST /scriptcheck/api/transcribe {url}   reel/TikTok link -> {status: done|working|error, job, ...}
 //   POST /scriptcheck/api/upload    <file>   video/audio file -> {text, words}
-//   POST /scriptcheck/api/check     {text, ref?} -> Pangram verdict + saved check id (needs PANGRAM_API_KEY)
+//   POST /scriptcheck/api/check     {text, ref?, rest?} -> Pangram verdict + saved check id (needs PANGRAM_API_KEY);
+//                                    the first 600 words, or with rest: the rest (to 1,500) merged into one verdict
 //   GET  /scriptcheck/api/result/<id>         -> a saved check (what ?r=<id> share links open)
 //   GET  /scriptcheck/api/job/<id>            -> progress of a link check started by /transcribe
 //   GET  /scriptcheck/api/account/<platform>/<id> -> every checked reel by one account, with totals
@@ -79,7 +80,9 @@ export class Budget extends DurableObject {
 const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const WHISPER_FALLBACK = "@cf/openai/whisper";
 const PANGRAM = "https://text.external-api.pangram.com";
-const MAX_WORDS = 600;  // words sent to Pangram per check (paid per word); longer scripts are cut
+const MAX_WORDS = 600;         // the first part sent to Pangram (paid per word)
+const HEAD_SLACK = 50;         // a script up to 650 words is sent whole instead of leaving a tiny rest
+const MAX_CHECK_WORDS = 1500;  // a whole check at most (first part + the rest, ~$0.75); longer scripts are cut
 
 const json = (body, status = 200, extra = {}) =>
   new Response(JSON.stringify(body), {
@@ -248,21 +251,69 @@ async function resolveKey(env, link) {
 async function withVerdict(env, view) {
   if (view.status !== "done" || !view.text || !view.ref) return view;
   try {
-    const { text, hash } = await judgeable(view.text);
-    if (!text) return view;
-    const hit = await env.RESULTS.get(`p:${hash}`, "json");
-    if (hit) view.verdict = { ...hit, id: await saveCheck(env, view.ref, text, hash, hit), cached: true };
+    const j = await judgeable(view.text);
+    if (!j.text) return view;
+    const whole = j.fullHash && await env.RESULTS.get(`pf:${j.fullHash}`, "json");
+    const hit = whole || await env.RESULTS.get(`p:${j.hash}`, "json");
+    if (hit) {
+      const v = whole || { ...hit, ...extent(j) };
+      view.verdict = { ...v, id: await saveCheck(env, view.ref, j, v), cached: true };
+    }
   } catch (e) { console.error("withVerdict", e); }
   return view;
 }
 
 // The words Pangram is (or would be) asked about, and their hash: the cache key for its verdict.
-async function judgeable(raw) {
-  let text = String(raw || "").replace(/\s+/g, " ").trim();
-  const words = text ? text.split(" ") : [];
-  let truncated = false;
-  if (words.length > MAX_WORDS) { text = words.slice(0, MAX_WORDS).join(" "); truncated = true; }
-  return { text: words.length < 15 ? "" : text, words: words.length, truncated, hash: await sha256(text) };
+// A long script is judged in two parts: the first 600 words, then (unless that was already fully AI
+// or fully human, or the visitor asks) the rest up to MAX_CHECK_WORDS. part 1 = the rest.
+// full: the whole script, normalized; fullHash: the cache key (pf:) of the merged verdict.
+async function judgeable(raw, part = 0) {
+  const full = String(raw || "").replace(/\s+/g, " ").trim();
+  const words = full ? full.split(" ") : [];
+  const head = words.length <= MAX_WORDS + HEAD_SLACK ? words.length : MAX_WORDS;
+  const end = Math.min(words.length, MAX_CHECK_WORDS);
+  const rest = Math.max(0, end - head);
+  const text = (part === 0 ? words.slice(0, head) : words.slice(head, end)).join(" ");
+  return {
+    text: words.length < 15 || (part === 1 && !rest) ? "" : text, words: words.length, head, rest, full,
+    truncated: head < words.length, hash: await sha256(text),
+    fullHash: rest ? await sha256(words.slice(0, end).join(" ")) : null,
+  };
+}
+
+// How much of the script a verdict covers, sent with every first-part answer.
+const extent = (j) => ({ total_words: j.words, checked_words: j.head, rest_words: j.rest });
+
+// One verdict for the whole check from the first part's and the rest's, weighted by their words.
+// Pangram's offsets in the rest move past the first part's text (joined by one space).
+function mergeVerdicts(a, b, j) {
+  const [n1, n2] = [j.head, j.rest];
+  const n = n1 + n2;
+  const mix = (k) => ((a[k] || 0) * n1 + (b[k] || 0) * n2) / n;
+  const [ai, assisted, human] = [mix("fraction_ai"), mix("fraction_ai_assisted"), mix("fraction_human")];
+  let headline = a.headline, short = a.prediction_short, prediction = a.prediction;
+  if (a.headline !== b.headline) {
+    [headline, short] = human >= 0.999 ? ["Human Written", "Human"]
+      : human >= 0.75 ? ["Mostly Human Written", "Human"]
+      : ai >= 0.9 ? ["AI Generated", "AI"]
+      : ["AI Detected", "Mixed"];
+    const say = (v) => String(v.headline || "unclear").toLowerCase().replace(/\bai\b/g, "AI");
+    prediction = `The first ${n1.toLocaleString("en-US")} words read as ${say(a)}, the other ${n2.toLocaleString("en-US")} as ${say(b)}.`;
+  }
+  const off = String(a.text || "").length + 1;
+  const part = (v, words) => ({
+    words, headline: v.headline, prediction_short: v.prediction_short, fraction_ai: v.fraction_ai,
+    fraction_ai_assisted: v.fraction_ai_assisted, fraction_human: v.fraction_human, dashboard_link: v.dashboard_link || null,
+  });
+  return {
+    headline, prediction, prediction_short: short,
+    fraction_ai: ai, fraction_ai_assisted: assisted, fraction_human: human,
+    text: `${a.text || ""} ${b.text || ""}`, version: a.version, dashboard_link: a.dashboard_link || null,
+    truncated: n < j.words ? n : false,
+    windows: [...(a.windows || []), ...(b.windows || []).map((w) => ({ ...w, start: w.start + off, end: w.end + off }))],
+    parts: [part(a, n1), part(b, n2)],
+    total_words: j.words, checked_words: n, rest_words: 0,
+  };
 }
 
 async function getJob(env, id) {
@@ -443,13 +494,25 @@ async function sha256(s) {
 
 async function check(request, env, ctx, ip) {
   if (!env.PANGRAM_API_KEY) return oops(503, "no_key", "Pangram isn't connected yet.");
-  const { text: raw, ref } = await request.json().catch(() => ({}));
-  const { text, hash, truncated } = await judgeable(raw);
-  if (!text) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
+  const { text: raw, ref, rest } = await request.json().catch(() => ({}));
+  const j = await judgeable(raw);
+  if (!j.text) return oops(400, "too_short", "There's not enough speech here to judge (under 15 words).");
   try {
-    const v = await pangramVerdict(env, text, hash, truncated, ip);
-    const { cached, ...out } = v;
-    return json({ ...out, id: await saveCheck(env, ref, text, hash, out), ...(cached ? { cached } : {}) });
+    const whole = j.fullHash && await env.RESULTS.get(`pf:${j.fullHash}`, "json");
+    if (whole) return json({ ...whole, id: await saveCheck(env, ref, j, whole), cached: true });
+    if (!rest || !j.rest) {
+      const { cached, ...v } = await pangramVerdict(env, j.text, j.hash, j.truncated, ip);
+      const out = { ...v, ...extent(j) };
+      return json({ ...out, id: await saveCheck(env, ref, j, out), ...(cached ? { cached } : {}) });
+    }
+    // The rest of a long script: only once its first part has a verdict.
+    const first = await env.RESULTS.get(`p:${j.hash}`, "json");
+    if (!first) return oops(409, "no_first_part", "Check the first part of this script first.");
+    const r = await judgeable(raw, 1);
+    const { cached, ...second } = await pangramVerdict(env, r.text, r.hash, false, ip, { rest: true });
+    const out = mergeVerdicts(first, second, j);
+    await env.RESULTS.put(`pf:${j.fullHash}`, JSON.stringify(out));
+    return json({ ...out, id: await saveCheck(env, ref, j, out) });
   } catch (e) {
     if (e.status) return oops(e.status, e.code, e.message);
     throw e;
@@ -461,6 +524,7 @@ const fail = (status, code, message) => Object.assign(new Error(message), { stat
 // Pangram's verdict on these words: from the cache (p:) when they were judged before, otherwise a paid
 // call, counted against the limits. Throws {status, code, message} when it can't answer.
 // opts.scan: a step of an account scan, which counts toward the daily cap but not the per-IP hour.
+// opts.rest: the rest of a long script whose first part was a check of its own; only the daily word cap.
 async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
   const hit = await env.RESULTS.get(`p:${hash}`, "json");
   if (hit) return { ...hit, cached: true };
@@ -469,8 +533,9 @@ async function pangramVerdict(env, text, hash, truncated, ip, opts = {}) {
   // back up instead of paid for again.
   let task_id = await env.RESULTS.get(`pt:${hash}`);
   if (!task_id) {
-    if (!opts.scan && ip !== ADMIN && !(await env.CHECK_LIMITER.limit({ key: ip })).success) throw rateFail({});
-    const gate = opts.scan
+    if (!opts.scan && !opts.rest && ip !== ADMIN && !(await env.CHECK_LIMITER.limit({ key: ip })).success) throw rateFail({});
+    const gate = opts.rest ? { ok: true }
+      : opts.scan
       ? await allow(env, ip === ADMIN ? ADMIN : "scan", "check", 100000, Number(env.CHECKS_PER_DAY || 150))
       : await allow(env, ip, "check", Number(env.CHECKS_PER_HOUR || 10), Number(env.CHECKS_PER_DAY || 150));
     if (!gate.ok) throw rateFail(gate);
@@ -534,23 +599,25 @@ async function pangramError(res) {
   return fail(res.status === 401 || res.status === 402 ? 503 : 502, why[0], why[1]);
 }
 
-// A saved check: the verdict Pangram actually gave, the words it judged and, when the client names a
-// transcript we stored (ref) whose script or caption is exactly those words, that post's details.
-// Ids are derived from the inputs, so checking the same thing twice gives the same link.
-async function saveCheck(env, ref, text, hash, verdict) {
+// A saved check: the verdict Pangram actually gave, the whole script (j.full, from judgeable) and, when
+// the client names a transcript we stored (ref) whose script or caption is exactly those words, that
+// post's details. Ids are derived from the inputs, so checking the same thing twice gives the same link;
+// when the rest of a long script is checked later, the same link gets the merged verdict.
+async function saveCheck(env, ref, j, verdict) {
   let meta = null, kind = "text";
   const r = typeof ref === "string" && /^[a-z]+\/[\w-]{3,80}$/.test(ref) ? ref : null;
   if (r) {
     const t = await transcriptFor(env, r);
     const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
-    if (t && norm(t.text) === text) { meta = t.meta || null; kind = "transcript"; }
-    else if (t && norm(t.meta?.caption) === text) { meta = t.meta || null; kind = "caption"; }
+    if (t && norm(t.text) === j.full) { meta = t.meta || null; kind = "transcript"; }
+    else if (t && norm(t.meta?.caption) === j.full) { meta = t.meta || null; kind = "caption"; }
   }
-  const id = (await sha256(`${kind === "text" ? "" : r}|${hash}`)).slice(0, 12);
+  const id = (await sha256(`${kind === "text" ? "" : r}|${j.full === j.text ? j.hash : j.fullHash || j.hash}`)).slice(0, 12);
   const key = `r:${id}`;
-  if (!(await env.RESULTS.get(key))) {
+  const old = await env.RESULTS.get(key, "json");
+  if (!old || (verdict.parts && !old.verdict?.parts)) {
     await env.RESULTS.put(key, JSON.stringify({
-      id, kind, ref: kind === "text" ? null : r, meta, text, verdict, savedAt: new Date().toISOString(),
+      id, kind, ref: kind === "text" ? null : r, meta, text: j.full, verdict, savedAt: old?.savedAt || new Date().toISOString(),
     }));
   }
   // Reel verdicts (not captions or pasted text) count toward the account's stats.
@@ -887,12 +954,14 @@ async function scanItem(env, scan, it, save) {
       scan.username = scan.username || m.username || (m.platform === "tiktok" ? m.uploader : null);
     }
     if (!scan.name && creatorName(m)) scan.name = creatorName(m);
-    const { text, hash, truncated } = await judgeable(t.text);
-    if (!text) { it.state = "skipped"; it.note = it.words ? "Too little speech to judge" : "No speech"; return; }
+    // Scans judge the first part only (cost); a merged verdict from an earlier full check is used.
+    const j = await judgeable(t.text);
+    if (!j.text) { it.state = "skipped"; it.note = it.words ? "Too little speech to judge" : "No speech"; return; }
     it.state = "judging";
     await save();
-    const { cached, ...v } = await pangramVerdict(env, text, hash, truncated, scan.admin ? ADMIN : "scan", { scan: true });
-    const id = await saveCheck(env, ref, text, hash, v);
+    const whole = j.fullHash && await env.RESULTS.get(`pf:${j.fullHash}`, "json");
+    const v = whole || { ...(({ cached, ...x }) => x)(await pangramVerdict(env, j.text, j.hash, j.truncated, scan.admin ? ADMIN : "scan", { scan: true })), ...extent(j) };
+    const id = await saveCheck(env, ref, j, v);
     it.verdict = {
       id, headline: v.headline || null, short: v.prediction_short || null,
       ai: v.fraction_ai ?? null, assisted: v.fraction_ai_assisted ?? null, human: v.fraction_human ?? null,

@@ -270,6 +270,9 @@ h2 {
 mark { color: inherit; border-radius: 3px; padding: 0.1em 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 mark.ai { background: color-mix(in srgb, var(--ai-bar) 22%, transparent); }
 mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transparent); }
+.unchecked { color: var(--muted); }
+.rest-line { margin-top: 1rem; font-size: 0.875rem; color: var(--muted); }
+.rest-line .textlink { font-size: inherit; }
 .key { margin-top: 1.25rem; font-size: 0.8125rem; color: var(--muted); }
 .key mark { padding: 0.1em 0.35em; margin: 0 0.15em; }
 .caption-link { margin-top: 1.5rem; font-size: 0.875rem; }

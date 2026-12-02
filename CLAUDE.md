@@ -44,7 +44,11 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
 
 Pangram bills $0.05 per 100 words. Hard daily caps in wrangler.jsonc: `PANGRAM_WORDS_PER_DAY` (20,000
 words, ~$10) for visitors, `ADMIN_WORDS_PER_DAY` (30,000, ~$15) for the owner token (batch runs, admin
-scans). Each check sends at most 600 words. `cli/study.py` calls Pangram directly (not capped by these;
+scans). A check sends the first 600 words (a script up to 650 is sent whole); for a longer one the page
+then sends the rest up to 1,500 words in total (`POST /check` with `rest: true`, merged into one verdict,
+cached as `pf:`), unless the first part was already 100% AI or 100% human, where it offers a "Check the
+rest too" button instead. So one check costs at most ~$0.75; a 2-minute reel (~300 words) about $0.15.
+The rest skips the per-IP check limits but counts against the daily word cap. Scans judge the first part only. `cli/study.py` calls Pangram directly (not capped by these;
 it has its own `--max-dollars`).
 A 10-video account scan costs about $1.50-3. On 2026-11-29 sample-hunting scans (`samples/scan.py`,
 ~38 accounts, 127k words) used about $70 in one morning, before the cap existed: say the cost

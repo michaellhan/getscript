@@ -171,7 +171,7 @@ function showVerdict(v) {
   const tone = toneOf(v.prediction_short, v.headline);
   $("headline").textContent = v.headline || v.prediction_short || "Result";
   $("headline").className = "headline " + tone;
-  $("prediction").textContent = (v.prediction || "") + (v.truncated ? ` Only the first ${(typeof v.truncated === "number" ? v.truncated : 1500).toLocaleString()} words were checked.` : "");
+  $("prediction").textContent = v.prediction || "";
 
   const [ai, as, hu] = [v.fraction_ai, v.fraction_ai_assisted, v.fraction_human];
   for (const id of ["mAi", "mAs", "mHu"]) $(id).style.width = "0";
@@ -182,6 +182,9 @@ function showVerdict(v) {
   $("meter").setAttribute("aria-label", `AI ${pct(ai)}, AI-assisted ${pct(as)}, human ${pct(hu)}`);
 
   if (v.dashboard_link) { $("report").href = v.dashboard_link; $("report").hidden = false; } else $("report").hidden = true;
+  const link2 = v.parts?.[1]?.dashboard_link;
+  if (link2) { $("report2").href = link2; $("report2").hidden = false; } else $("report2").hidden = true;
+  showRest(v);
   $("shareBtn").hidden = !shareUrl;
 
   // Mark the AI / AI-assisted passages. Offsets index into Pangram's copy of the text.
@@ -205,6 +208,16 @@ function showVerdict(v) {
     at = w.end;
   }
   box.append(src.slice(at));
+  // Words Pangram wasn't asked about (a long script's rest, or past the cap) still show, greyed.
+  const words = (current?.text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const checked = v.checked_words || wordCount(src);
+  if (words.length > checked) {
+    const rest = document.createElement("span");
+    rest.className = "unchecked";
+    rest.title = "Not checked";
+    rest.textContent = (src ? " " : "") + words.slice(checked).join(" ");
+    box.append(rest);
+  }
 
   // A key only helps when some of the text is marked and some isn't.
   const key = $("key");
@@ -221,6 +234,36 @@ function showVerdict(v) {
     key.hidden = false;
   }
 }
+
+// How much of a long script was checked, and the button for the rest when it wasn't checked yet.
+function showRest(v) {
+  const total = v.total_words || 0, checked = v.checked_words || 0, left = v.rest_words || 0;
+  const n = (x) => x.toLocaleString();
+  $("restLine").hidden = !(total > checked);
+  $("restBtn").hidden = !left;
+  $("restText").textContent = left
+    ? `Checked the first ${n(checked)} of ${n(total)} words.`
+    : `Checked the first ${n(checked)} of ${n(total)} words (the most one check covers); the rest is greyed out.`;
+}
+
+// Already fully AI or fully human in the first part: the rest is only checked on request.
+const decisive = (v) => (v.fraction_ai || 0) >= 0.995 || (v.fraction_human || 0) >= 0.995;
+
+async function checkRest() {
+  if (!current?.text) return;
+  $("restBtn").hidden = true;
+  $("restText").textContent = "Checking the rest of the script…";
+  const t = current;
+  try {
+    const v = await post("/check", { text: t.text, ref: t.ref || null, rest: true });
+    if (current === t) showDone(v);  // unless another check started meanwhile
+  } catch (e) {
+    if (current !== t) return;
+    $("restText").textContent = "Couldn't check the rest: " + e.message;
+    $("restBtn").hidden = false;
+  }
+}
+$("restBtn").addEventListener("click", checkRest);
 
 /* ---------- the flow ---------- */
 
@@ -254,6 +297,7 @@ function showDone(v) {
   offerAccount(current?.meta);
   clearPending();
   status("");
+  if (v.rest_words && !decisive(v)) checkRest();
 }
 
 async function run(getTranscript) {
