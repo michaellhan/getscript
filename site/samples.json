@@ -39,11 +39,11 @@
    "platform": "instagram",
    "name": "nigel tatem",
    "username": "nigel.tatem",
-   "reels": 16,
-   "ai": 6,
+   "reels": 17,
+   "ai": 7,
    "mixed": 0,
    "human": 10,
-   "avg_ai": 0.1993
+   "avg_ai": 0.1967
   },
   {
    "key": "instagram/64649620099",
@@ -77,6 +77,17 @@
    "mixed": 0,
    "human": 6,
    "avg_ai": 0.6382
+  },
+  {
+   "key": "instagram/6012491048",
+   "platform": "instagram",
+   "name": "gabriel",
+   "username": "gxbe.bl",
+   "reels": 10,
+   "ai": 9,
+   "mixed": 0,
+   "human": 1,
+   "avg_ai": 0.9
   },
   {
    "key": "tiktok/7541916504066016278",

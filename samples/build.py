@@ -13,7 +13,8 @@ DEST = os.path.join(HERE, "..", "site", "samples.json")
 EXTRA = []
 # Of run.py's accounts, the ones that stay in the strip (none now: big names read as obviously human).
 KEEP = []
-# Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl.
+# Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl,
+# or an account key ("platform/id") for an account scanned some other way (the page).
 SCANNED = [
     # flagged: big accounts that don't look like AI pages (a "Dr." parenting coach, a face-on finance show)
     # (humandisc, mryanpsychology, stickman.timemachine, heartstories14 dropped 2026-12-02: faceless pages
@@ -27,6 +28,8 @@ SCANNED = [
     "instagram:fatimahs.guide", "instagram:korbi.explains",
     # a debate coach on camera (277k followers, 6 of 10 AI)
     "instagram:drkevinliu",
+    # a faith/philosophy account (9 of 10 AI), scanned from the page
+    "instagram/6012491048",  # gxbe.bl
     # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
     "tiktok:ajestories", "tiktok:the.finance.engineer", "instagram:cloudsjoo", "tiktok:market.narratives",
 ]
@@ -60,7 +63,9 @@ def main():
             if r.get("account"):
                 scans[f"{r['platform']}:{r['handle']}"] = r["account"]
     for t in SCANNED:
-        if t in scans:
+        if "/" in t:
+            keys.append((t, t))
+        elif t in scans:
             keys.append((t.split(":")[1], scans[t]))
         else:
             print("no scan for", t)
