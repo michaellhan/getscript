@@ -34,7 +34,8 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
 - `api` uses `--containers-rollout=none` unless `container/` changed since the last deploy from this
   Mac (`.deployed-container`); a container change needs Docker running.
 - Secret `PANGRAM_API_KEY`: `npx wrangler secret put PANGRAM_API_KEY` in this folder.
-- Owner mode on the page: open it once with `?admin=<password>` (Worker secret `BYPASS_PASSWORD`, set with
+- Owner mode on the page: type the password into the "Owner" button in the bottom-right corner (checked by
+  `POST /owner`), or open the page once with `?admin=<password>` (Worker secret `BYPASS_PASSWORD`, set with
   `npx wrangler secret put BYPASS_PASSWORD`; the `.admin_token` works too) and that browser sends it, skipping the visitor rate limits (`?admin=off` turns it off). `ADMIN_WORDS_PER_DAY` still caps it.
 - Secret `APIFY_TOKEN` (Instagram scans): `npx wrangler secret put APIFY_TOKEN`. Without it, Instagram
   handles are told to paste reel links instead.

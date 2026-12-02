@@ -112,6 +112,8 @@ export default {
       if (path === "/upload") return await transcribeUpload(request, env, ip);
       if (path === "/check") return await check(request, env, ctx, ip);
       if (path === "/scan") return await startScan(request, env, ip);
+      // The page's corner lock asks whether a typed password works before saving it.
+      if (path === "/owner") return json({ ok: bypass });
       // After a container deploy the running fetcher keeps its old image until it sleeps; the deploy
       // script calls this so the next request starts the new one.
       // Pangram calls and words per UTC day, for michael-han.com/usage.

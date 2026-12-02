@@ -1,9 +1,9 @@
 // Script check: link (or file) -> transcript -> Pangram verdict, via /scriptcheck/api (a Cloudflare Worker).
 const API = "/scriptcheck/api";
-// Owner mode: open the page once with ?admin=<password> (the Worker secret BYPASS_PASSWORD, or ADMIN_TOKEN;
-// ?admin=off to stop) and this browser sends it, which skips the visitor rate limits. The owner's own daily Pangram cap (ADMIN_WORDS_PER_DAY) still applies.
+// Owner mode: type the password into the lock in the bottom corner, or open the page once with ?admin=<password>
+// (the Worker secret BYPASS_PASSWORD, or ADMIN_TOKEN; ?admin=off to stop). This browser then sends it, which skips the visitor rate limits. The owner's own daily Pangram cap (ADMIN_WORDS_PER_DAY) still applies.
 const OWNER_KEY = "scriptcheck-admin";
-const owner = (() => {
+let owner = (() => {
   const q = new URLSearchParams(location.search), t = q.get("admin");
   try {
     if (t === "off") localStorage.removeItem(OWNER_KEY);
@@ -917,12 +917,51 @@ async function renderSamples() {
 }
 
 renderRecent();
-if (owner) {
-  const note = document.createElement("p");
-  note.className = "owner-note";
-  note.innerHTML = 'Owner mode: rate limits off (your daily Pangram cap still applies). <a href="?admin=off">Turn off</a>';
-  form.after(note);
-}
+/* ---------- owner lock (bottom corner): a password that skips the visitor rate limits ---------- */
+
+(function ownerLock() {
+  const box = document.createElement("div");
+  box.className = "owner";
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "owner-btn";
+  const pop = document.createElement("form");
+  pop.className = "owner-pop"; pop.hidden = true;
+  pop.innerHTML = '<input type="password" placeholder="Password" aria-label="Owner password" autocomplete="current-password">'
+    + '<button type="submit">Unlock</button><span class="owner-msg" role="status"></span>';
+  const input = pop.querySelector("input"), msg = pop.querySelector(".owner-msg");
+  const paint = () => {
+    btn.textContent = owner ? "Owner mode on" : "Owner";
+    btn.title = owner ? "Rate limits are off in this browser. Click to turn off." : "Owner password";
+    btn.classList.toggle("on", Boolean(owner));
+  };
+  btn.addEventListener("click", () => {
+    if (owner) {
+      try { localStorage.removeItem(OWNER_KEY); } catch {}
+      owner = ""; pop.hidden = true; paint(); return;
+    }
+    pop.hidden = !pop.hidden; msg.textContent = "";
+    if (!pop.hidden) input.focus();
+  });
+  pop.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = input.value.trim();
+    if (!pw) return;
+    msg.textContent = "…";
+    let ok = false;
+    try {
+      const r = await fetch(API + "/owner", { method: "POST", headers: { "x-admin-token": pw } });
+      ok = (await r.json()).ok === true;
+    } catch {}
+    if (!ok) { msg.textContent = "Wrong password"; input.select(); return; }
+    owner = pw;
+    try { localStorage.setItem(OWNER_KEY, pw); } catch {}
+    input.value = ""; pop.hidden = true; paint();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") pop.hidden = true; });
+  paint();
+  box.append(pop, btn);
+  document.body.append(box);
+})();
 const params = new URLSearchParams(location.search);
 if (params.get("s")) openScan(params.get("s"));
 else if (params.get("a")) openAccount(params.get("a"));
