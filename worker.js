@@ -880,8 +880,9 @@ async function listInstagram(env, username, admin) {
   return posts;
 }
 
-// ScrapeCreators' reels endpoint (GET /v1/instagram/user/reels, header x-api-key): reels only, newest
-// first, pinned ones left out, no captions (the check fills the title in later from yt-dlp). Pages through
+// ScrapeCreators' reels endpoint (GET /v1/instagram/user/reels, header x-api-key): reels only, pinned ones
+// left out, with captions, views, length and owner name (checked live 2026-12-02: 50 reels in ~15-40 s,
+// 5 pages). Its docs say captions are left out; if that starts happening the check still fills the title in from yt-dlp. Pages through
 // paging_info.max_id until SCAN_LIST reels. Capped per day for everyone together (SC_LISTS_PER_DAY).
 async function listInstagramSC(env, username, admin) {
   const gate = await allow(env, admin ? ADMIN : "scrapecreators", "sclist", 100000, Number(env.SC_LISTS_PER_DAY || 300));
