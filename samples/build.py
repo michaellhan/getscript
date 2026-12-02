@@ -25,6 +25,8 @@ SCANNED = [
     # found via Instagram's "similar accounts" to Nigel + prescreen.py: a verified Berkeley student's
     # career/fin-aid advice (all AI), a face-on politics explainer (9 of 10)
     "instagram:fatimahs.guide", "instagram:korbi.explains",
+    # a debate coach on camera (277k followers, 6 of 10 AI)
+    "instagram:drkevinliu",
     # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
     "tiktok:ajestories", "tiktok:the.finance.engineer", "instagram:cloudsjoo", "tiktok:market.narratives",
 ]
