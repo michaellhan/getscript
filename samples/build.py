@@ -28,6 +28,9 @@ SCANNED = [
     "instagram:fatimahs.guide", "instagram:korbi.explains",
     # a debate coach on camera (277k followers, 6 of 10 AI)
     "instagram:drkevinliu",
+    # finance careers coaches on camera: an ex-Morgan Stanley CFA (96k, 10 of 10 AI), an ex-banker money
+    # explainer (26k, 7 of 10)
+    "instagram:chase_enloe", "instagram:conor.talks",
     # a faith/philosophy account (9 of 10 AI), scanned from the page
     "instagram/6012491048",  # gxbe.bl
     # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)

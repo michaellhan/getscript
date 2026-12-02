@@ -79,6 +79,28 @@
    "avg_ai": 0.6382
   },
   {
+   "key": "instagram/76165436598",
+   "platform": "instagram",
+   "name": "Chase Enloe, CFA",
+   "username": "chase_enloe",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.9397
+  },
+  {
+   "key": "instagram/77521142096",
+   "platform": "instagram",
+   "name": "Conor Lane",
+   "username": "conor.talks",
+   "reels": 10,
+   "ai": 7,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.6989
+  },
+  {
    "key": "instagram/6012491048",
    "platform": "instagram",
    "name": "gabriel",
