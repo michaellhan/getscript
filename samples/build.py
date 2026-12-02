@@ -16,8 +16,9 @@ KEEP = []
 # Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl.
 SCANNED = [
     # flagged: big accounts that don't look like AI pages (a "Dr." parenting coach, a face-on finance show)
-    "tiktok:drdeborahparenting", "tiktok:humandisc", "tiktok:mryanpsychology", "tiktok:heartstories14",
-    "instagram:humphreytalks", "instagram:stickman.timemachine",
+    # (humandisc, mryanpsychology, stickman.timemachine, heartstories14 dropped 2026-12-02: faceless pages
+    # that read as AI without a check)
+    "tiktok:drdeborahparenting", "instagram:humphreytalks",
     # real people on camera: a midwife's food series (all AI), a student activist (personal reels human,
     # explainers AI)
     "instagram:raquels.pantry", "instagram:nigel.tatem",

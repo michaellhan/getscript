@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-01",
+ "updated": "2026-12-02",
  "accounts": [
   {
    "key": "tiktok/7055313633627177989",
@@ -13,39 +13,6 @@
    "avg_ai": 1
   },
   {
-   "key": "tiktok/7301325112706630689",
-   "platform": "tiktok",
-   "name": null,
-   "username": "humandisc",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9974
-  },
-  {
-   "key": "tiktok/7479277817169134608",
-   "platform": "tiktok",
-   "name": "Mr. Yan Psychology Explained",
-   "username": "mryanpsychology",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9702
-  },
-  {
-   "key": "tiktok/7664271421943120918",
-   "platform": "tiktok",
-   "name": "Heartstories",
-   "username": "heartstories14",
-   "reels": 9,
-   "ai": 7,
-   "mixed": 0,
-   "human": 2,
-   "avg_ai": 0.5421
-  },
-  {
    "key": "instagram/39381231107",
    "platform": "instagram",
    "name": "Humphrey Yang",
@@ -55,17 +22,6 @@
    "mixed": 0,
    "human": 6,
    "avg_ai": 0.475
-  },
-  {
-   "key": "instagram/72545614927",
-   "platform": "instagram",
-   "name": "Stickman Time Machine",
-   "username": "stickman.timemachine",
-   "reels": 8,
-   "ai": 8,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.971
   },
   {
    "key": "instagram/58406203568",
