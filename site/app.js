@@ -707,18 +707,11 @@ for (const [id, on] of [["tabOne", false], ["tabAcct", true]]) {
   });
 }
 
-const minLen = () => Number(document.querySelector('input[name="minLen"]:checked')?.value || 0);
-const sortPick = () => document.querySelector('input[name="sort"]:checked')?.value || "top";
-for (const r of document.querySelectorAll('input[name="sort"]'))
-  r.addEventListener("change", () => {
-    $("scanHow").textContent = sortPick() === "new" ? "Checks their 10 newest videos" : "Checks the 10 most viewed of their last 50 videos";
-  });
 const fmtViews = (n) => n >= 1e6 ? `${+(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M views` : n >= 1e3 ? `${Math.round(n / 1e3)}K views` : `${n} views`;
-const platformPick = () => document.querySelector('input[name="platform"]:checked')?.value || "auto";
 const SCAN_STATE = { queued: "Waiting", fetching: "Getting the audio…", judging: "Asking Pangram…" };
 let scanPoll = 0;
 
-async function startScan(v, platform = platformPick()) {
+async function startScan(v, platform = "auto") {
   if (!scanMode) setScanMode(true);
   link.value = v; syncPaste();
   $("resume").hidden = true;
@@ -729,7 +722,7 @@ async function startScan(v, platform = platformPick()) {
   status("Starting the scan…");
   progress(8, 4);
   try {
-    const s = await post("/scan", { input: v, min: minLen(), sort: sortPick(), platform });
+    const s = await post("/scan", { input: v, min: 30, sort: "top", platform });
     followScan(s);
   } catch (e) {
     scanning = false;
@@ -823,8 +816,6 @@ function renderScan(s) {
       sub.textContent = c.latest ? `Latest: ${c.latest}` : `${c.count} recent videos`;
       b.append(t, sub);
       b.addEventListener("click", () => {
-        const radio = document.querySelector(`input[name="platform"][value="${c.platform}"]`);
-        if (radio) radio.checked = true;
         startScan("@" + s.username, c.platform);
       });
       choose.append(b);
