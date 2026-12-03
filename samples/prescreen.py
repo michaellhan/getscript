@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Cheap first pass before a whole-account scan: 2 reels per account, first 150 words each.
 
-For each Instagram handle it lists the account (/admin/list, ~5 cents of Apify), takes the 2 most viewed
+For each handle (Instagram unless written tiktok:handle) it lists the account (/admin/list: Instagram
+through ScrapeCreators, under a cent; TikTok through the container, free), takes the 2 most viewed
 reels of 30s+, transcribes them (/transcribe, free: Workers AI) and sends the first 150 words to Pangram
 (/check, ~7.5 cents each, no ref, so the account page isn't touched). Accounts with both reels AI are
 worth a full scan.py run. Results go to prescreen.jsonl; reels already there are skipped.
 
-    python3 prescreen.py handle1 handle2 ...
+    python3 prescreen.py handle1 tiktok:handle2 ...
 """
 import json, os, sys, time, urllib.request, urllib.error
 
@@ -62,7 +63,11 @@ def main():
         got = [r for r in done.get(handle, {}).values() if r.get("headline")]
         if len(got) >= PER_ACCOUNT or any(r.get("error") == "no_posts" for r in done.get(handle, {}).values()):
             continue
-        st, d = call(f"/admin/list?platform=instagram&u={handle}", {})
+        platform, _, user = handle.rpartition(":")
+        st, d = call(f"/admin/list?platform={platform or 'instagram'}&u={user}", {})
+        if st != 200:  # a listing failure (lister out of credit, timeout) isn't recorded, so a rerun retries
+            log(f"{handle:24} listing failed: {st} {d.get('message') or d.get('error') or ''}")
+            continue
         posts = [p for p in (d.get("posts") or []) if (p.get("duration") or 0) >= 30]
         if not posts:
             rec = {"handle": handle, "code": None, "error": "no_posts", "message": d.get("message") or st}
