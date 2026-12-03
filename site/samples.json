@@ -1,104 +1,16 @@
 {
- "updated": "2026-12-02",
+ "updated": "2026-12-03",
  "accounts": [
   {
-   "key": "tiktok/7055313633627177989",
-   "platform": "tiktok",
-   "name": "Deborah L Tillman",
-   "username": "drdeborahparenting",
+   "key": "instagram/30026740586",
+   "platform": "instagram",
+   "name": "Ahmed Nour",
+   "username": "_d.em.a_",
    "reels": 10,
    "ai": 10,
    "mixed": 0,
    "human": 0,
    "avg_ai": 1
-  },
-  {
-   "key": "instagram/39381231107",
-   "platform": "instagram",
-   "name": "Humphrey Yang",
-   "username": "humphreytalks",
-   "reels": 13,
-   "ai": 7,
-   "mixed": 0,
-   "human": 6,
-   "avg_ai": 0.475
-  },
-  {
-   "key": "instagram/58406203568",
-   "platform": "instagram",
-   "name": "Raquel | Midwife",
-   "username": "raquels.pantry",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.954
-  },
-  {
-   "key": "instagram/74107654469",
-   "platform": "instagram",
-   "name": "nigel tatem",
-   "username": "nigel.tatem",
-   "reels": 17,
-   "ai": 7,
-   "mixed": 0,
-   "human": 10,
-   "avg_ai": 0.1967
-  },
-  {
-   "key": "instagram/64649620099",
-   "platform": "instagram",
-   "name": "fatimah",
-   "username": "fatimahs.guide",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9855
-  },
-  {
-   "key": "instagram/41387735626",
-   "platform": "instagram",
-   "name": "Korbi Explains",
-   "username": "korbi.explains",
-   "reels": 10,
-   "ai": 9,
-   "mixed": 0,
-   "human": 1,
-   "avg_ai": 0.8964
-  },
-  {
-   "key": "instagram/845052164",
-   "platform": "instagram",
-   "name": "Dr. Kevin Liu | Debate Coach",
-   "username": "drkevinliu",
-   "reels": 19,
-   "ai": 13,
-   "mixed": 0,
-   "human": 6,
-   "avg_ai": 0.6382
-  },
-  {
-   "key": "instagram/76165436598",
-   "platform": "instagram",
-   "name": "Chase Enloe, CFA",
-   "username": "chase_enloe",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9397
-  },
-  {
-   "key": "instagram/77521142096",
-   "platform": "instagram",
-   "name": "Conor Lane",
-   "username": "conor.talks",
-   "reels": 10,
-   "ai": 7,
-   "mixed": 0,
-   "human": 3,
-   "avg_ai": 0.6989
   },
   {
    "key": "tiktok/7061718294215115822",
@@ -123,70 +35,26 @@
    "avg_ai": 0.9651
   },
   {
-   "key": "tiktok/7316125703146112046",
-   "platform": "tiktok",
-   "name": "I\u2019m Hattie",
-   "username": "hattie_willoughby7",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 1
-  },
-  {
-   "key": "tiktok/6864708189679010822",
-   "platform": "tiktok",
-   "name": "Elite Recruiter - Deepali Vyas",
-   "username": "elite.recruiter",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9488
-  },
-  {
-   "key": "tiktok/7368448734043522094",
-   "platform": "tiktok",
-   "name": "MidlifewithMeaning",
-   "username": "midlifewithmeaning",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 1
-  },
-  {
-   "key": "tiktok/7705034640465822733",
-   "platform": "tiktok",
-   "name": "Coach Julian",
-   "username": "coach.julian.health",
-   "reels": 10,
-   "ai": 9,
-   "mixed": 0,
-   "human": 1,
-   "avg_ai": 0.9
-  },
-  {
-   "key": "instagram/6012491048",
+   "key": "instagram/76165436598",
    "platform": "instagram",
-   "name": "gabriel",
-   "username": "gxbe.bl",
+   "name": "Chase Enloe, CFA",
+   "username": "chase_enloe",
    "reels": 10,
-   "ai": 9,
+   "ai": 10,
    "mixed": 0,
-   "human": 1,
-   "avg_ai": 0.9
+   "human": 0,
+   "avg_ai": 0.9397
   },
   {
-   "key": "tiktok/7541916504066016278",
-   "platform": "tiktok",
-   "name": "AJE",
-   "username": "ajestories",
-   "reels": 5,
-   "ai": 0,
+   "key": "instagram/64649620099",
+   "platform": "instagram",
+   "name": "fatimah",
+   "username": "fatimahs.guide",
+   "reels": 10,
+   "ai": 10,
    "mixed": 0,
-   "human": 5,
-   "avg_ai": 0.0
+   "human": 0,
+   "avg_ai": 0.9855
   },
   {
    "key": "tiktok/6985396833031980038",
@@ -198,28 +66,6 @@
    "mixed": 0,
    "human": 10,
    "avg_ai": 0.0
-  },
-  {
-   "key": "instagram/447302401",
-   "platform": "instagram",
-   "name": "clouds \u2601\ufe0f\u2728",
-   "username": "cloudsjoo",
-   "reels": 9,
-   "ai": 1,
-   "mixed": 0,
-   "human": 8,
-   "avg_ai": 0.0229
-  },
-  {
-   "key": "tiktok/7570877771967513631",
-   "platform": "tiktok",
-   "name": "Market Narratives",
-   "username": "market.narratives",
-   "reels": 10,
-   "ai": 1,
-   "mixed": 0,
-   "human": 9,
-   "avg_ai": 0.1
   }
  ]
 }

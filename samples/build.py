@@ -16,30 +16,18 @@ KEEP = []
 # Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl,
 # or an account key ("platform/id") for an account scanned some other way (the page).
 SCANNED = [
-    # flagged: big accounts that don't look like AI pages (a "Dr." parenting coach, a face-on finance show)
-    # (humandisc, mryanpsychology, stickman.timemachine, heartstories14 dropped 2026-12-02: faceless pages
-    # that read as AI without a check)
-    "tiktok:drdeborahparenting", "instagram:humphreytalks",
-    # real people on camera: a midwife's food series (all AI), a student activist (personal reels human,
-    # explainers AI)
-    "instagram:raquels.pantry", "instagram:nigel.tatem",
-    # found via Instagram's "similar accounts" to Nigel + prescreen.py: a verified Berkeley student's
-    # career/fin-aid advice (all AI), a face-on politics explainer (9 of 10)
-    "instagram:fatimahs.guide", "instagram:korbi.explains",
-    # a debate coach on camera (277k followers, 6 of 10 AI)
-    "instagram:drkevinliu",
-    # finance careers coaches on camera: an ex-Morgan Stanley CFA (96k, 10 of 10 AI), an ex-banker money
-    # explainer (26k, 7 of 10)
-    "instagram:chase_enloe", "instagram:conor.talks",
-    # big TikTok experts on camera, found among the study's AI-flagged creators: a licensed therapist (904k),
-    # a functional-medicine doctor (575k), a career/habits coach (565k), an executive recruiter (487k), a
-    # therapist-coach for midlife women (126k), an ex-NFL trainer (95k); 9 or 10 of 10 AI each
-    "tiktok:therapytothepoint", "tiktok:drgreghealth", "tiktok:hattie_willoughby7", "tiktok:elite.recruiter",
-    "tiktok:midlifewithmeaning", "tiktok:coach.julian.health",
-    # a faith/philosophy account (9 of 10 AI), scanned from the page
-    "instagram/6012491048",  # gxbe.bl
-    # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
-    "tiktok:ajestories", "tiktok:the.finance.engineer", "instagram:cloudsjoo", "tiktok:market.narratives",
+    # Trimmed 2026-12-03 from 20 to 6 (too many). Dropped: drdeborahparenting, humphreytalks, raquels.pantry,
+    # nigel.tatem, korbi.explains, drkevinliu, conor.talks, hattie_willoughby7, elite.recruiter,
+    # midlifewithmeaning, coach.julian.health, gxbe.bl (instagram/6012491048), ajestories, cloudsjoo,
+    # market.narratives.
+    # Instagram creator, 10 of 10 AI (added 2026-12-03)
+    "instagram:_d.em.a_",
+    # big experts on camera, 10 of 10 AI: a licensed therapist (904k), a functional-medicine doctor (575k)
+    "tiktok:therapytothepoint", "tiktok:drgreghealth",
+    # an ex-Morgan Stanley CFA finance-careers coach (10 of 10), a Berkeley student's career advice (10 of 10)
+    "instagram:chase_enloe", "instagram:fatimahs.guide",
+    # human for contrast: a money-listicle account in a format that's mostly AI elsewhere (0 of 10)
+    "tiktok:the.finance.engineer",
 ]
 
 
