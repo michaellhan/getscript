@@ -101,6 +101,28 @@
    "avg_ai": 0.6989
   },
   {
+   "key": "tiktok/7061718294215115822",
+   "platform": "tiktok",
+   "name": "TherapyToThePoint",
+   "username": "therapytothepoint",
+   "reels": 4,
+   "ai": 4,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.98
+  },
+  {
+   "key": "tiktok/6998968038763185158",
+   "platform": "tiktok",
+   "name": "Dr. Greg",
+   "username": "drgreghealth",
+   "reels": 4,
+   "ai": 4,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.9128
+  },
+  {
    "key": "instagram/6012491048",
    "platform": "instagram",
    "name": "gabriel",
