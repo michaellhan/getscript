@@ -105,22 +105,66 @@
    "platform": "tiktok",
    "name": "TherapyToThePoint",
    "username": "therapytothepoint",
-   "reels": 4,
-   "ai": 4,
+   "reels": 10,
+   "ai": 10,
    "mixed": 0,
    "human": 0,
-   "avg_ai": 0.98
+   "avg_ai": 0.9874
   },
   {
    "key": "tiktok/6998968038763185158",
    "platform": "tiktok",
    "name": "Dr. Greg",
    "username": "drgreghealth",
-   "reels": 4,
-   "ai": 4,
+   "reels": 10,
+   "ai": 10,
    "mixed": 0,
    "human": 0,
-   "avg_ai": 0.9128
+   "avg_ai": 0.9651
+  },
+  {
+   "key": "tiktok/7316125703146112046",
+   "platform": "tiktok",
+   "name": "I\u2019m Hattie",
+   "username": "hattie_willoughby7",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 1
+  },
+  {
+   "key": "tiktok/6864708189679010822",
+   "platform": "tiktok",
+   "name": "Elite Recruiter - Deepali Vyas",
+   "username": "elite.recruiter",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 0.9488
+  },
+  {
+   "key": "tiktok/7368448734043522094",
+   "platform": "tiktok",
+   "name": "MidlifewithMeaning",
+   "username": "midlifewithmeaning",
+   "reels": 10,
+   "ai": 10,
+   "mixed": 0,
+   "human": 0,
+   "avg_ai": 1
+  },
+  {
+   "key": "tiktok/7705034640465822733",
+   "platform": "tiktok",
+   "name": "Coach Julian",
+   "username": "coach.julian.health",
+   "reels": 10,
+   "ai": 9,
+   "mixed": 0,
+   "human": 1,
+   "avg_ai": 0.9
   },
   {
    "key": "instagram/6012491048",

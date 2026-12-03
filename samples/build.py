@@ -31,9 +31,11 @@ SCANNED = [
     # finance careers coaches on camera: an ex-Morgan Stanley CFA (96k, 10 of 10 AI), an ex-banker money
     # explainer (26k, 7 of 10)
     "instagram:chase_enloe", "instagram:conor.talks",
-    # big TikTok experts on camera, found among the study's AI-flagged creators: a licensed therapist (904k)
-    # and a functional-medicine doctor (575k); 4 of 4 each so far (Pangram ran out of credit mid-scan)
-    "tiktok:therapytothepoint", "tiktok:drgreghealth",
+    # big TikTok experts on camera, found among the study's AI-flagged creators: a licensed therapist (904k),
+    # a functional-medicine doctor (575k), a career/habits coach (565k), an executive recruiter (487k), a
+    # therapist-coach for midlife women (126k), an ex-NFL trainer (95k); 9 or 10 of 10 AI each
+    "tiktok:therapytothepoint", "tiktok:drgreghealth", "tiktok:hattie_willoughby7", "tiktok:elite.recruiter",
+    "tiktok:midlifewithmeaning", "tiktok:coach.julian.health",
     # a faith/philosophy account (9 of 10 AI), scanned from the page
     "instagram/6012491048",  # gxbe.bl
     # human: smaller accounts in formats that are mostly AI elsewhere (horror series, money listicles)
