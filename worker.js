@@ -872,9 +872,11 @@ async function listInstagram(env, username, admin) {
     }
   }
   if (!posts) {
+    const scWhy = scErr ? `sc: ${scErr.detail || scErr.message}` : "sc: no key";
     if (!env.APIFY_TOKEN) throw scErr?.code === "daily_cap" ? scErr
-      : fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account.");
-    posts = await listInstagramApify(env, username, admin);
+      : Object.assign(fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account."), { detail: scWhy });
+    try { posts = await listInstagramApify(env, username, admin); }
+    catch (e) { throw Object.assign(e, { detail: `${scWhy} | apify: ${e.detail || e.message}`.slice(0, 400) }); }
   }
   await env.RESULTS.put(cacheKey, JSON.stringify(posts), { expirationTtl: 6 * 3600 });
   return posts;
@@ -951,7 +953,7 @@ async function listInstagramApify(env, username, admin) {
     // Out of credit (402), or the free plan's monthly usage spent (403 platform-feature-disabled): say what
     // still works instead of "something broke".
     if (res.status === 402 || (res.status === 403 && raw.includes("platform-feature-disabled")))
-      throw fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account.");
+      throw Object.assign(fail(422, "ig_profiles", "Instagram accounts can't be listed right now. Paste several of their reel links instead, or scan a TikTok account."), { detail: `${res.status} ${raw.slice(0, 160)}` });
     const why = res.status === 401 ? "Apify rejected its token." : res.status === 402 ? "The Apify account is out of credit." : res.status === 408 ? "Instagram took too long to answer." : `Apify returned an error (${res.status}).`;
     throw Object.assign(fail(502, "list_failed", `Couldn't list that Instagram account: ${why}`), { detail: `${res.status} ${raw.slice(0, 200)}` });
   }
