@@ -16,7 +16,7 @@ KEEP = []
 # Accounts found by whole-account scans (scan.py) that go in the strip: "platform:handle" as in scans.jsonl,
 # or an account key ("platform/id") for an account scanned some other way (the page).
 SCANNED = [
-    # Trimmed 2026-12-03 from 20 to 6 (too many). Dropped: drdeborahparenting, humphreytalks, raquels.pantry,
+    # Trimmed 2026-12-03 from 20 to 6 (too many). Dropped: drdeborahparenting, raquels.pantry,
     # nigel.tatem, korbi.explains, drkevinliu, conor.talks, hattie_willoughby7, elite.recruiter,
     # midlifewithmeaning, coach.julian.health, gxbe.bl (instagram/6012491048), ajestories, cloudsjoo,
     # market.narratives.
@@ -26,6 +26,8 @@ SCANNED = [
     "tiktok:therapytothepoint", "tiktok:drgreghealth",
     # an ex-Morgan Stanley CFA finance-careers coach (10 of 10), a Berkeley student's career advice (10 of 10)
     "instagram:chase_enloe", "instagram:fatimahs.guide",
+    # mixed: a big face-on finance show, about half AI (7 AI, 6 human)
+    "instagram:humphreytalks",
     # human for contrast: a money-listicle account in a format that's mostly AI elsewhere (0 of 10)
     "tiktok:the.finance.engineer",
 ]
