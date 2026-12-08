@@ -911,7 +911,7 @@ function rememberScan(s) {
 
 async function renderSamples() {
   let data;
-  try { data = await (await fetch("samples.json?v=1")).json(); } catch { return; }
+  try { data = await (await fetch("samples.json?v=1", { cache: "no-cache" })).json(); } catch { return; }
   const list = (data.accounts || []).filter((a) => a.reels > 0)
     .sort((x, y) => y.avg_ai - x.avg_ai || y.ai - x.ai);
   if (!list.length || document.body.classList.contains("busy") || !$("result").hidden || !$("account").hidden || !$("scan").hidden) return;
