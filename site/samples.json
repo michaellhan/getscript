@@ -35,17 +35,6 @@
    "avg_ai": 0.6202
   },
   {
-   "key": "instagram/76165436598",
-   "platform": "instagram",
-   "name": "Chase Enloe, CFA",
-   "username": "chase_enloe",
-   "reels": 10,
-   "ai": 10,
-   "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9397
-  },
-  {
    "key": "instagram/64649620099",
    "platform": "instagram",
    "name": "fatimah",
@@ -57,6 +46,28 @@
    "avg_ai": 0.9855
   },
   {
+   "key": "instagram/77521142096",
+   "platform": "instagram",
+   "name": "Conor Lane",
+   "username": "conor.talks",
+   "reels": 10,
+   "ai": 7,
+   "mixed": 0,
+   "human": 3,
+   "avg_ai": 0.6989
+  },
+  {
+   "key": "instagram/845052164",
+   "platform": "instagram",
+   "name": "Dr. Kevin Liu | Debate Coach",
+   "username": "drkevinliu",
+   "reels": 19,
+   "ai": 13,
+   "mixed": 0,
+   "human": 6,
+   "avg_ai": 0.6382
+  },
+  {
    "key": "instagram/39381231107",
    "platform": "instagram",
    "name": "Humphrey Yang",
@@ -66,17 +77,6 @@
    "mixed": 0,
    "human": 6,
    "avg_ai": 0.475
-  },
-  {
-   "key": "tiktok/6985396833031980038",
-   "platform": "tiktok",
-   "name": "Imran | The Finance Engineer",
-   "username": "the.finance.engineer",
-   "reels": 10,
-   "ai": 0,
-   "mixed": 0,
-   "human": 10,
-   "avg_ai": 0.0
   }
  ]
 }

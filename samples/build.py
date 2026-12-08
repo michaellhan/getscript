@@ -25,12 +25,13 @@ SCANNED = [
     # Dropped 2026-12-08 as too obviously AI (all "N signs of..." listicles): therapytothepoint, drgreghealth.
     # Added 2026-12-08 from the page's scans: ZAUEY (Claire Zau, 79% AI avg), Atlas Berry (62% AI avg)
     "instagram/74733617945", "instagram/262729234",
-    # an ex-Morgan Stanley CFA finance-careers coach (10 of 10), a Berkeley student's career advice (10 of 10)
-    "instagram:chase_enloe", "instagram:fatimahs.guide",
+    # a Berkeley student's career advice (10 of 10)
+    "instagram:fatimahs.guide",
+    # Added 2026-12-08 in place of chase_enloe and the.finance.engineer: personal-essay reels (7 of 10 AI),
+    # a debate coach on camera (13 of 19 AI)
+    "instagram:conor.talks", "instagram:drkevinliu",
     # mixed: a big face-on finance show, about half AI (7 AI, 6 human)
     "instagram:humphreytalks",
-    # human for contrast: a money-listicle account in a format that's mostly AI elsewhere (0 of 10)
-    "tiktok:the.finance.engineer",
 ]
 
 
