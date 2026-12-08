@@ -22,8 +22,9 @@ SCANNED = [
     # market.narratives.
     # Instagram creator, 10 of 10 AI (added 2026-12-03)
     "instagram:_d.em.a_",
-    # big experts on camera, 10 of 10 AI: a licensed therapist (904k), a functional-medicine doctor (575k)
-    "tiktok:therapytothepoint", "tiktok:drgreghealth",
+    # Dropped 2026-12-08 as too obviously AI (all "N signs of..." listicles): therapytothepoint, drgreghealth.
+    # Added 2026-12-08 from the page's scans: ZAUEY (Claire Zau, 79% AI avg), Atlas Berry (62% AI avg)
+    "instagram/74733617945", "instagram/262729234",
     # an ex-Morgan Stanley CFA finance-careers coach (10 of 10), a Berkeley student's career advice (10 of 10)
     "instagram:chase_enloe", "instagram:fatimahs.guide",
     # mixed: a big face-on finance show, about half AI (7 AI, 6 human)

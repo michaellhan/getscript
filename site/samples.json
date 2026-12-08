@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-03",
+ "updated": "2026-12-08",
  "accounts": [
   {
    "key": "instagram/30026740586",
@@ -13,26 +13,26 @@
    "avg_ai": 1
   },
   {
-   "key": "tiktok/7061718294215115822",
-   "platform": "tiktok",
-   "name": "TherapyToThePoint",
-   "username": "therapytothepoint",
+   "key": "instagram/74733617945",
+   "platform": "instagram",
+   "name": "ZAUEY (Claire Zau)",
+   "username": "zauey.talks",
    "reels": 10,
-   "ai": 10,
+   "ai": 9,
    "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9874
+   "human": 1,
+   "avg_ai": 0.7886
   },
   {
-   "key": "tiktok/6998968038763185158",
-   "platform": "tiktok",
-   "name": "Dr. Greg",
-   "username": "drgreghealth",
+   "key": "instagram/262729234",
+   "platform": "instagram",
+   "name": "Atlas Berry",
+   "username": "atlasberry008",
    "reels": 10,
-   "ai": 10,
+   "ai": 7,
    "mixed": 0,
-   "human": 0,
-   "avg_ai": 0.9651
+   "human": 3,
+   "avg_ai": 0.6202
   },
   {
    "key": "instagram/76165436598",
