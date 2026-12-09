@@ -9,6 +9,35 @@ Speech was transcribed with Whisper, and the first 150 words of each went to Pan
 whole study, including the pilot and the controls, cost $54.05 in Pangram credits. Runner: `cli/study.py`;
 data in `study/data/` (gitignored).
 
+## Trend: 0% in 2023 → 30% now (2026-12-09)
+
+The same creators' back catalogs, one period at a time. 93 posts per period (92 in 2024 after one song was
+excluded), 10k+ views, 15s+, spread round-robin over creators (54 creators in 2023, 69 in 2024, 93 in 2025
+and 2026 H1), transcribed (first 90 s) and checked exactly like the main sample. Runner: `cli/pick_trend.py`
+→ `study/trend.jsonl` (800 downloaded, 516 with 80+ English words) → balanced pick `study/trend_ids.txt`.
+Pangram ≈ $28.60 (bulk), so the whole study is now ≈ $82.65.
+
+| Period | n | Fully AI | AI or part AI |
+|---|---|---|---|
+| Before ChatGPT (control) | 109 | 0% (0–3%) | 0% (0–3%) |
+| 2023 | 93 | **0%** (0–4%) | 3% (1–9%) |
+| 2024 | 92 | **4%** (2–11%) | 5% (2–12%) |
+| 2025 | 93 | **13%** (8–21%) | 16% (10–25%) |
+| Jan–Jun 2026 | 93 | **24%** (16–33%) | 26% (18–36%) |
+| Last 120 days (main sample) | 541 | **30%** (27–35%) | 37% (33–41%) |
+
+All 48 flagged trend transcripts were read by hand; 1 (song lyrics) is excluded.
+
+**Both new accounts and switching.** Posts by creators whose main-sample reel is AI-written: 0 of 9 flagged
+in 2023, 3 of 12 in 2024, 6 of 16 in 2025, 15 of 24 in 2026 H1. Creators whose main-sample reel is human:
+0 of 78, 1 of 75, 6 of 74, 6 of 67. Those creators also make up a growing share of each period (10% of
+posts in 2023, 26% in 2026 H1). Small numbers: directional.
+
+**Caveat: it looks back from today.** Creators were chosen for being popular in late 2026, and most
+accounts are new (only 59 of the 549 posted in 2022), so early periods draw on fewer, older creators. It
+shows what today's popular creators posted over time, not what was popular in 2023. A fixed panel of
+creators present in all four periods is only 11, too few to report.
+
 ## Headline
 
 | Views | n | Fully AI | AI or part AI |

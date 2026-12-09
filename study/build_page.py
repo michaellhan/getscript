@@ -54,14 +54,30 @@ def main():
         rs = [c for c in checks if c["group"] in names]
         return {"n": len(rs), "flagged": sum(label(c) != "human" for c in rs)}
 
+    # The trend: the same creators' back catalogs (group "trend", category = period, study/trend_ids.txt),
+    # between the pre-ChatGPT control and the main sample.
+    tr_ids = set((HERE / "trend_ids.txt").read_text().split())
+    by_period = {}
+    for c in checks:
+        if c["group"] == "trend" and c["id"] in tr_ids:
+            by_period.setdefault(c["category"], []).append([short[label(c)]])
+    pre = [[short[label(c)]] for c in checks if c["group"] in ("human_baseline", "pre_chatgpt")]
+    trend = [dict(name="Before ChatGPT", sub="before Dec 2022", **share(pre))]
+    trend += [dict(name=name, sub=None, **share(by_period[k]))
+              for k, name in (("2023", "2023"), ("2024", "2024"), ("2025", "2025"), ("2026H1", "Jan–Jun 2026"))]
+    trend.append(dict(name="Last 120 days", sub="main sample", **share(reels)))
+    for t in trend:
+        t["sub"] = t["sub"] or f"{t['n']} reels"
+
     views = sorted(r[2] for r in reels)
     out = {
-        "updated": "2026-11-30",
+        "updated": "2026-12-09",
         "all": share(reels),
         "median_views": views[len(views) // 2],
         "tags_total": len(tags),
         "min_tag": MIN_TAG,
         "tiers": tiers,
+        "trend": trend,
         "tags": tag_rows,
         "human_control": group("human_baseline", "pre_chatgpt"),
         "ai_control": group("ai_synthetic"),

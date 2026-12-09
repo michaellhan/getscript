@@ -4,7 +4,8 @@
   study.py fetch ITEMS.jsonl          download audio only (light; no Whisper)
   study.py transcribe ITEMS.jsonl     transcribe every item, downloading any not fetched yet (free Whisper,
                                       on the Mac mini via cli/remote_whisper.py; here under `heavy` if it's away)
-  study.py check [--max-dollars 10]   send transcripts to Pangram's bulk API (costs money; 20% off)
+  study.py check [--max-dollars 10]   send transcripts to Pangram's bulk API (costs money; 20% off);
+                                      --max-dollars counts everything in checks.jsonl, not just this run
   study.py report                     print rates by group and category
 
 ITEMS.jsonl has one object per line: {"id", "group", "category", "url"} or {..., "audio": "path"}.
@@ -214,6 +215,10 @@ def cmd_check(args):
         rows = [r for r in rows if r["group"] == args.group]
     if args.min_views:
         rows = [r for r in rows if (r.get("views") or 0) >= args.min_views]
+    if args.ids:
+        want = [l.strip() for l in Path(args.ids).read_text().splitlines() if l.strip()]
+        by = {r["id"]: r for r in rows}
+        rows = [by[i] for i in want if i in by]  # in the file's order, so a cap cuts from the end
     if args.popular_first:
         rows = popular_order(rows)
     # One post per creator in the sample: a creator found under several hashtags counts once.
@@ -431,6 +436,7 @@ def main():
     c.add_argument("--max-dollars", type=float, default=10.0)
     c.add_argument("--group")
     c.add_argument("--min-views", type=int, default=0)
+    c.add_argument("--ids", metavar="FILE", help="check only these transcript ids (one per line), in that order")
     c.add_argument("--one-by-one", action="store_true",
                    help="one Pangram call per transcript instead of the (20%% cheaper) bulk API")
     c.add_argument("--popular-first", action="store_true",

@@ -5,14 +5,14 @@
   <link rel="canonical" href="https://www.michael-han.com/scriptcheck/study/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Almost a third of popular talking TikToks are read from an AI-written script</title>
-  <meta name="description" content="541 recent TikToks with 10,000+ views, transcribed and run through Pangram's AI detector: 30% fully AI-written, 37% at least partly.">
+  <meta name="description" content="541 recent TikToks with 10,000+ views, transcribed and run through Pangram's AI detector: 30% fully AI-written, 37% at least partly. In 2023 it was 0%.">
   <meta property="og:title" content="Almost a third of popular talking TikToks are read from an AI-written script">
   <meta property="og:description" content="541 recent TikToks with 10,000+ views, run through Pangram's AI detector. 30% came back fully AI-written.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f0e">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2223%22 fill=%22%231c1c1c%22/><circle cx=%2256%22 cy=%2244%22 r=%2228%22 fill=%22%23fafaf9%22/><circle cx=%2240%22 cy=%2260%22 r=%2222%22 fill=%22%231c1c1c%22/></svg>">
   <link rel="stylesheet" href="../style.css?v=1">
-  <link rel="stylesheet" href="study.css?v=1">
+  <link rel="stylesheet" href="study.css?v=2">
   <script src="/ph.js?v=20261113-visible" async></script>
 </head>
 <body class="study">
@@ -33,6 +33,14 @@
         <p id="dotTip" class="dot-tip" aria-live="polite"></p>
       </figcaption>
     </figure>
+
+    <section class="finding" aria-labelledby="time-h">
+      <h2 id="time-h">Over time</h2>
+      <p class="lede">Three years ago it was zero. Sampling the same creators' older posts year by year, AI scripts show up in 2024 and climb from there.</p>
+      <ul class="split key" aria-hidden="true"><li><i class="sw ai"></i>AI-written</li><li><i class="sw assisted"></i>Part AI</li></ul>
+      <ul id="trend" class="bars"></ul>
+      <p class="fine">Older posts by the creators in the main sample (10,000+ views, spread across as many creators as possible), checked the same way. Most of these accounts are new, so early years draw on fewer creators: 54 in 2023, 93 in 2026. It isn't only new AI accounts: creators whose current reel is AI-written posted none in 2023 (0 of 9), and creators whose current reel is human still had 6 AI-written posts of 67 in early 2026.</p>
+    </section>
 
     <section class="finding" aria-labelledby="views-h">
       <h2 id="views-h">By views</h2>
@@ -81,11 +89,12 @@
       <h2 id="not-h">What it doesn't say</h2>
       <ul class="caveats">
         <li><b>Not all of TikTok.</b> These are talking reels in information and story niches, where a script matters. Dance, comedy and vlogs would pull the share down. Counting every English reel sampled, music-only ones included, it's still at least 22%.</li>
+        <li><b>The trend looks back from today.</b> It follows creators who are popular now, so it shows what today's crop posted over time, not what was popular in 2023.</li>
         <li><b>Not your For You page.</b> Hashtag top pages lean toward posts TikTok is already promoting.</li>
         <li><b>AI-written isn't fake.</b> Some creators use AI to tidy a script they wrote, which is why "part AI" is counted separately.</li>
         <li><b>The test set is small.</b> 0 of 109 human posts rules out a false-positive rate much above 3%, not every mistake. One flagged finance creator scans as human across their other videos.</li>
       </ul>
-      <p class="fine">Ranges under the view counts are 95% confidence intervals. November 2026.</p>
+      <p class="fine">Ranges under the numbers are 95% confidence intervals. November–December 2026.</p>
     </section>
 
     <p class="cta"><a class="go" href="../">Check a reel yourself</a></p>
@@ -94,6 +103,6 @@
   <footer>
     <p>A side project by <a href="/">Michael Han</a>. Transcripts by Whisper, verdicts by <a href="https://www.pangram.com" target="_blank" rel="noopener">Pangram</a>.</p>
   </footer>
-  <script src="study.js?v=1"></script>
+  <script src="study.js?v=2"></script>
 </body>
 </html>

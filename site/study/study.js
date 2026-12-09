@@ -1,4 +1,4 @@
-// The study page: draws the dot field, the by-views and by-hashtag bars and the known-author tests
+// The study page: draws the dot field, the over-time and by-views and by-hashtag bars and the known-author tests
 // from data.json (written by study/build_page.py).
 const $ = (id) => document.getElementById(id);
 const pct = (k, n) => `${Math.round((k / n) * 100)}%`;
@@ -37,7 +37,7 @@ function row(label, sub, ai, mixed, n, num, numSub) {
 
 async function main() {
   let d;
-  try { d = await (await fetch("data.json?v=1")).json(); } catch { return; }
+  try { d = await (await fetch("data.json?v=2")).json(); } catch { return; }
 
   const field = $("dots");
   dots(field, d.reels);
@@ -55,6 +55,10 @@ async function main() {
   field.addEventListener("pointerover", (e) => { if (e.target.tagName === "I") show(e.target); });
   field.addEventListener("click", (e) => { if (e.target.tagName === "I") show(e.target); });
 
+  const trend = $("trend");
+  for (const t of d.trend || []) {
+    trend.append(row(t.name, t.sub, t.ai, t.mixed, t.n, pct(t.ai, t.n), `${t.ai_ci[0]}–${t.ai_ci[1]}%`));
+  }
   const tiers = $("tiers");
   for (const t of d.tiers) {
     tiers.append(row(t.name, `${t.n} reels`, t.ai, t.mixed, t.n, pct(t.ai, t.n), `${t.ai_ci[0]}–${t.ai_ci[1]}%`));
