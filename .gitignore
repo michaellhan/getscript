@@ -7,3 +7,4 @@ cli/.venv/
 cli/transcripts/
 samples/run.log
 __pycache__/
+.impeccable/
