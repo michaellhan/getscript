@@ -34,6 +34,11 @@ Commit first, then `scripts/deploy.sh page` (page only), `api` (Worker only) or 
   `?v=` numbers by hand.
 - `api` uses `--containers-rollout=none` unless `container/` changed since the last deploy from this
   Mac (`.deployed-container`); a container change needs Docker running.
+- Container builds and memory: Docker's VM is capped at 4 GB (Docker Desktop settings; at its 8 GB default
+  macOS killed the VM 30-45 s after boot on 2026-12-10, while swap was nearly full). Before starting Docker,
+  check `sysctl vm.swapusage`: if swap is nearly full, wait or tell the user; don't loop Docker restarts.
+  Run the deploy as `heavy scripts/deploy.sh api` (or `all`), so the build waits for memory, and quit Docker
+  Desktop when it's done.
 - Secret `PANGRAM_API_KEY`: `npx wrangler secret put PANGRAM_API_KEY` in this folder.
 - Owner mode on the page: type the password into the "Owner" button in the bottom-right corner (checked by
   `POST /owner`), or open the page once with `?admin=<password>` (Worker secret `BYPASS_PASSWORD`, set with
