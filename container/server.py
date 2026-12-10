@@ -101,6 +101,9 @@ def fetch_audio(url):
             "duration": meta.get("duration"),
             "caption": (meta.get("description") or "")[:2000],
             "url": meta.get("webpage_url") or url,
+            # Which download the audio came from, and what was on offer (for debugging bad picks).
+            "format": meta.get("format_id"),
+            "formats": [f"{f.get('format_id')}:{f.get('acodec')}:{f.get('vcodec')}" for f in meta.get("formats") or []][:30],
         }
         return audio, info
     finally:
