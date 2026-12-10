@@ -197,12 +197,15 @@ async function transcribeLink(request, env, ctx, ip) {
   const id = key ? key.replace("/", "-") : "u-" + (await sha256(link)).slice(0, 20);
   const stub = env.JOBS.get(env.JOBS.idFromName(id));
   let job = await (await stub.fetch("https://job/")).json();
-  if ((job.status === "working" && !isStale(job)) || job.status === "done") return answer(env, id, job, isAsync, stub);
+  // The saved transcript (t:) is the source of truth: a finished job whose t: was deleted (a bad
+  // download cleared by hand) runs again instead of serving its old result.
+  const redo = Boolean(key) && job.status === "done";
+  if ((job.status === "working" && !isStale(job)) || (job.status === "done" && !redo)) return answer(env, id, job, isAsync, stub);
 
   if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "transcribe", Number(env.TRANSCRIBES_PER_HOUR || 30));
   if (!gate.ok) return limited(gate);
-  job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key }) })).json();
+  job = await (await stub.fetch("https://job/", { method: "POST", body: JSON.stringify({ link, key, redo }) })).json();
   return answer(env, id, job, isAsync, stub);
 }
 
@@ -335,10 +338,10 @@ function jobView(id, job) {
 export class Jobs extends DurableObject {
   async fetch(request) {
     if (request.method === "POST") {
-      const { link, key } = await request.json();
+      const { link, key, redo } = await request.json();
       const now = Date.now();
       const old = await this.ctx.storage.get("job");
-      if (old && (old.status === "done" || (old.status === "working" && !isStale(old)))) return Response.json(old);
+      if (old && ((old.status === "done" && !redo) || (old.status === "working" && !isStale(old)))) return Response.json(old);
       const job = { link, key, status: "working", stage: "fetch", started: now, updated: now };
       await this.ctx.storage.put("job", job);
       await this.ctx.storage.setAlarm(now);
