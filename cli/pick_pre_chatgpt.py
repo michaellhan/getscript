@@ -1,6 +1,6 @@
 """Pick up to N (argv[1], default 2) pre-ChatGPT posts (before 2022-11-30, 15s+) per sampled creator from study/data/catalogs2/<handle>.txt. Prints study items (group pre_chatgpt) as JSON lines."""
 import json, random, glob, os, collections, sys
-D='/Users/mhan/projects/scriptcheck/study/data'
+D='/Users/mhan/projects/ai/scriptcheck/study/data'
 T={}
 for l in open(f'{D}/transcripts.jsonl'):
     d=json.loads(l); T[d['id']]=d

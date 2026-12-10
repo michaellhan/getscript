@@ -3,7 +3,7 @@
 Checks whether a reel or TikTok script was written by AI: link → yt-dlp audio → Whisper transcript →
 Pangram verdict. Live at https://www.michael-han.com/scriptcheck/ (page) and `/scriptcheck/api/*` (Worker).
 
-This repo is the source. It moved out of `~/projects/website` on 2026-11-29 (history kept; each old
+This repo is the source. It moved out of `~/projects/sites/website` on 2026-11-29 (history kept; each old
 commit notes its website hash). `website/scriptcheck/` is now only the deployed copy of `site/`:
 never edit it there, it is overwritten on every deploy.
 
