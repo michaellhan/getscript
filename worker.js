@@ -795,7 +795,10 @@ async function startScan(request, env, ip) {
 
   const stub = env.SCANS.get(env.SCANS.idFromName(init.id));
   let scan = await (await stub.fetch("https://scan/")).json();
-  if (scan.status !== "none" && scan.status !== "error" && !scan.halt) return json(scanView(scan));
+  // The owner scanning an account again re-runs a finished scan (saved transcripts and verdicts
+  // make it cheap); visitors get the day's saved scan.
+  const rerun = ip === ADMIN && scan.status === "done";
+  if (scan.status !== "none" && scan.status !== "error" && !scan.halt && !rerun) return json(scanView(scan));
   if (ip !== ADMIN && !(await env.LINK_LIMITER.limit({ key: ip })).success) return limited({});
   const gate = await allow(env, ip, "scan", Number(env.SCANS_PER_HOUR || 3));
   if (!gate.ok) return oops(429, "rate_limited", "That's a lot of scans. Give it an hour and try again.");
@@ -1062,7 +1065,7 @@ export class Scans extends DurableObject {
     let scan = await this.ctx.storage.get("scan");
     if (request.method === "POST") {
       const init = await request.json();
-      if (scan && scan.status !== "error" && !scan.halt) return Response.json(scan);
+      if (scan && scan.status !== "error" && !scan.halt && !(init.admin && scan.status === "done")) return Response.json(scan);
       scan = {
         ...init,
         status: init.links ? "running" : "listing",
