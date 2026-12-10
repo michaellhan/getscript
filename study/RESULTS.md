@@ -38,6 +38,34 @@ accounts are new (only 59 of the 549 posted in 2022), so early periods draw on f
 shows what today's popular creators posted over time, not what was popular in 2023. A fixed panel of
 creators present in all four periods is only 11, too few to report.
 
+## By format, and a hashtag top-up (2026-12-10)
+
+Per-hashtag samples are thin (8–30 reels), so the page groups hashtags into formats (main sample only,
+`FORMATS` in `study/build_page.py`):
+
+| Format | n | Fully AI |
+|---|---|---|
+| Faceless stories (redditstories, scarystories, movierecap) | 65 | **58%** (46–70%) |
+| Health & fitness | 55 | 38% (27–51%) |
+| Facts (psychology, history, science, space, conspiracy…) | 143 | 35% (28–43%) |
+| Advice & self-help | 104 | 29% (21–38%) |
+| Money | 83 | 17% (10–26%) |
+| On camera (true crime, cooking, storytime) | 91 | **13%** (8–22%) |
+
+Three quotable hashtags were topped up to ~40 reels each (group `tagboost`, `study/tagboost.jsonl`,
+`study/tagboost_ids.txt`): logged-in tag pages this time (scrolling gives ~150 posts, logged out gives
+~40), last 120 days, 10k+ views, one per creator, never a creator already in the main sample. These count
+in the hashtag tiles only, not in the 541 or the formats. Pangram $3.84. 2 of 21 flagged were not scripts
+(a Whisper loop, bodycam audio) and are excluded.
+
+| Hashtag | Before (main sample) | After top-up |
+|---|---|---|
+| #psychologyfacts | 20 of 26 (77%) | **31 of 40 (78%, 62–88%)** |
+| #redditstories | 18 of 24 (75%) | **21 of 40 (52%, 37–67%)**, 5 more part AI |
+| #truecrime | 0 of 21 | **1 of 38 (3%, 0–13%)**; the one is a Hulu review, not a case |
+
+#redditstories was overstated by the small sample; #psychologyfacts holds.
+
 ## Headline
 
 | Views | n | Fully AI | AI or part AI |

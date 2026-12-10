@@ -16,6 +16,17 @@ from study import garbled, label, wilson  # noqa: E402
 DATA = HERE / "data"
 OUT = HERE.parent / "site" / "study" / "data.json"
 MIN_TAG = 8  # hashtags with fewer checked reels are left out of the by-hashtag list
+# Hashtags grouped by format, so each group has enough reels to read (main sample only).
+FORMATS = [
+    ("Faceless stories: Reddit, horror, recaps", ["redditstories", "scarystories", "movierecap"]),
+    ("Facts: psychology, history, science", ["psychologyfacts", "historyfacts", "history", "sciencetok", "space", "didyouknow",
+                          "funfacts", "conspiracy", "techtok"]),
+    ("Health & fitness", ["healthtips", "fitnesstips", "nutrition"]),
+    ("Advice & self-help", ["relationshipadvice", "parenting", "selfimprovement", "motivation", "careeradvice",
+                            "lifehacks"]),
+    ("Money", ["personalfinance", "investing", "entrepreneur", "moneytok"]),
+    ("On camera: true crime, cooking, storytime", ["truecrime", "recipe", "cookinghacks", "storytime"]),
+]
 
 
 def load(p):
@@ -47,6 +58,21 @@ def main():
     tags = {}
     for r in reels:
         tags.setdefault(r[1], []).append(r)
+    known = {t for _, ts in FORMATS for t in ts}
+    assert set(tags) <= known, f"hashtags without a format: {set(tags) - known}"
+    formats = []
+    for name, ts in FORMATS:
+        rs = [r for t in ts for r in tags.get(t, [])]
+        formats.append(dict(name=name, tags=ts, dots="".join(sorted((r[0] for r in rs), key="amh".index)), **share(rs)))
+    formats.sort(key=lambda f: -(f["ai"] / f["n"]))
+    # Extra reels for a few hashtags (group "tagboost", study/tagboost.jsonl), counted in those tiles only,
+    # one per creator and never a creator already in the main sample.
+    seen = {trans.get(c["id"], {}).get("uploader") for c in cur}
+    for c in checks:
+        u = trans.get(c["id"], {}).get("uploader")
+        if c["group"] == "tagboost" and u and u not in seen:
+            seen.add(u)
+            tags.setdefault(c["category"], []).append([short[label(c)], c["category"], 0])
     tag_rows = sorted((dict(tag=t, **share(rs)) for t, rs in tags.items() if len(rs) >= MIN_TAG),
                       key=lambda d: (-(d["ai"] / d["n"]), -((d["ai"] + d["mixed"]) / d["n"]), d["tag"]))
 
@@ -79,6 +105,7 @@ def main():
         "tiers": tiers,
         "trend": trend,
         "tags": tag_rows,
+        "formats": formats,
         "human_control": group("human_baseline", "pre_chatgpt"),
         "ai_control": group("ai_synthetic"),
         "reels": reels,

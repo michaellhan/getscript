@@ -1,5 +1,5 @@
 {
- "_why": "Flagged transcripts that aren't a spoken script (Whisper garbage or songs), found by a manual read of all 209 flagged current reels on 2026-11-29. The trend sample (2026-12-09, 48 flagged) was read the same way. Left out of every count; scripted two-voice skits were kept.",
+ "_why": "Flagged transcripts that aren't a spoken script (Whisper garbage or songs), found by a manual read of all 209 flagged current reels on 2026-11-29. The trend sample (2026-12-09, 48 flagged) was read the same way. The hashtag top-up (2026-12-10, 21 flagged) too. Left out of every count; scripted two-voice skits were kept.",
  "cur_7708870666245672205": "garbled: multilingual word salad",
  "cur_7704811384021781791": "garbled: repeated syllables and looping phrases",
  "cur_7713444776342768909": "garbled: one phrase repeated in a loop",
@@ -8,5 +8,7 @@
  "cur_7707691623580241159": "song lyrics (rap)",
  "cur_7706223144851279117": "song lyrics",
  "cur_7711436971318545694": "song refrain mixed into narration",
- "tr_7448659408835349767": "song lyrics (trend sample, 2024)"
+ "tr_7448659408835349767": "song lyrics (trend sample, 2024)",
+ "tb_7715974339698429197": "garbled: looping repeated phrase (tag top-up)",
+ "tb_7716206226354310413": "not a script: bodycam footage dialogue (tag top-up)"
 }

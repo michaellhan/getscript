@@ -1,4 +1,4 @@
-// The study page: draws the trend line, the dot field, the views strip, the hashtag heat grid and the
+// The study page: draws the trend line, the dot field, the views strip, the format small multiples, the hashtag heat grid and the
 // known-author tests from data.json (written by study/build_page.py). Plain SVG, no library.
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
@@ -141,6 +141,32 @@ function views(box, reels, tiers) {
   });
 }
 
+// ---------- formats: small multiples, one dot per reel ----------
+function formats(box, rows) {
+  for (const f of rows) {
+    const div = document.createElement("div");
+    div.className = "fmt";
+    const head = document.createElement("div");
+    head.className = "f-head";
+    const name = document.createElement("span");
+    name.className = "f-name"; name.textContent = f.name;
+    const num = document.createElement("span");
+    num.className = "f-num"; num.textContent = `${pct(f.ai, f.n)}%`;
+    head.append(name, num);
+    const dots = document.createElement("div");
+    dots.className = "dots tiny";
+    dots.setAttribute("role", "img");
+    dots.setAttribute("aria-label", `${f.name}: ${f.ai} of ${f.n} AI-written, ${f.mixed} part AI.`);
+    for (const c of f.dots) { const d = document.createElement("i"); d.className = c; dots.append(d); }
+    const sub = document.createElement("p");
+    sub.className = "f-sub";
+    sub.textContent = `${f.n} reels · range ${f.ai_ci[0]}–${f.ai_ci[1]}%`;
+    div.title = f.tags.map((t) => "#" + t).join(" ");
+    div.append(head, dots, sub);
+    box.append(div);
+  }
+}
+
 // ---------- hashtags: a heat grid, one hue, darker = more AI ----------
 function heat(box, tags) {
   for (const t of tags) {
@@ -152,7 +178,11 @@ function heat(box, tags) {
     name.className = "h-tag"; name.textContent = `#${t.tag}`;
     const num = document.createElement("span");
     num.className = "h-num"; num.textContent = `${pct(t.ai, t.n)}%`;
-    li.append(name, num);
+    const rng = document.createElement("span");
+    rng.className = "h-rng"; rng.textContent = `${t.ai_ci[0]}–${t.ai_ci[1]}% · ${t.n}`;
+    const row = document.createElement("span");
+    row.className = "h-row"; row.append(num, rng);
+    li.append(name, row);
     li.dataset.tip = `<b>#${t.tag}</b> ${t.ai} of ${t.n} AI-written${t.mixed ? `, ${t.mixed} part AI` : ""}`;
     box.append(li);
   }
@@ -169,7 +199,7 @@ function waffle(box, n, cls) {
 
 async function main() {
   let d;
-  try { d = await (await fetch("data.json?v=3")).json(); } catch { return; }
+  try { d = await (await fetch("data.json?v=4")).json(); } catch { return; }
   let line = trend($("trend"), d.trend);
   field($("dots"), d.reels);
   views($("views"), d.reels, d.tiers);
@@ -185,6 +215,7 @@ async function main() {
       views($("views"), d.reels, d.tiers);
     }, 150);
   });
+  formats($("formats"), d.formats);
   heat($("tags"), d.tags);
   waffle($("humanDots"), d.human_control.n, "h");
   waffle($("aiDots"), d.ai_control.n, "a");
