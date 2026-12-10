@@ -49,6 +49,8 @@
 
 /* Sections */
 .finding { margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.finding.first { margin-top: 2.5rem; padding-top: 0; border-top: 0; }
+.finding .field-of-dots { margin-top: 1.5rem; }
 .lede { margin-top: 0.5rem; font-size: 1.0625rem; max-width: 58ch; text-wrap: pretty; }
 .fine { margin-top: 1rem; color: var(--muted); font-size: 0.8125rem; max-width: 62ch; }
 
