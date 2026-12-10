@@ -57,7 +57,10 @@ def fetch_audio(url):
     work = tempfile.mkdtemp(prefix="sc-")
     try:
         cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress", "--socket-timeout", "20",
-               "-f", "bestaudio/best[acodec!=none]/best",
+               # TikTok lists its background-music track as format "audio": with a song under the
+               # talking, that is the song alone ("No speech"). Take the video's own audio instead;
+               # the music track stays the last resort (photo posts have nothing else).
+               "-f", "bestaudio[format_id!=audio]/best[acodec!=none][height<=720]/best[acodec!=none]/bestaudio/best",
                "--match-filter", f"duration <=? {MAX_SECONDS}",
                "-o", os.path.join(work, "in.%(ext)s"),
                "--print-json", "--no-simulate", url]
