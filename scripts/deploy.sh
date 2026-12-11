@@ -3,8 +3,9 @@
 #   page  copies site/ into michaellhan/michaellhan.github.io (folder scriptcheck/) and pushes;
 #         GitHub Pages serves it at https://www.michael-han.com/scriptcheck/ about a minute later.
 #   api   `wrangler deploy` of the Worker behind /scriptcheck/api/*. The container (yt-dlp + ffmpeg)
-#         is rebuilt only when container/ changed since the last deploy from this machine; otherwise
-#         it uses --containers-rollout=none (no Docker, much faster).
+#         is rebuilt only when container/ changed since the last deploy from this machine, in a colima
+#         VM started and stopped by this script (never Docker Desktop); otherwise it uses
+#         --containers-rollout=none (no VM, much faster). Run container deploys under `heavy`.
 # Then pushes this repo. Refuses to run with uncommitted changes in what it ships (site/ for page;
 # the Worker and container for api), since the page's cache-busting version is the commit. Other
 # uncommitted files (e.g. a sample batch another session is running) don't block it.
@@ -56,9 +57,25 @@ deploy_api() {
   if [ "$(cat .deployed-container 2>/dev/null)" = "$HASH" ]; then
     npx wrangler deploy --containers-rollout=none
   else
-    docker info >/dev/null 2>&1 || { echo "container/ changed: start Docker for the container build."; exit 1; }
+    # Container builds use colima (a small VM, started here and stopped right after), never Docker
+    # Desktop: on 2026-12-11 Docker Desktop stayed open after a deploy with swap at 7.1/8 GB.
+    # Run the whole deploy as `heavy scripts/deploy.sh api` so the build waits for memory.
+    command -v colima >/dev/null || { echo "container/ changed: needs colima (brew install colima docker)."; exit 1; }
+    if [ "$(sysctl -n vm.swapusage | sed -E 's/.*free = ([0-9.]+)M.*/\1/' | cut -d. -f1)" -lt 1024 ]; then
+      echo "Swap has under 1 GB free: not starting a VM for the container build. Try again later."; exit 1
+    fi
+    STARTED_COLIMA=""
+    if ! colima status >/dev/null 2>&1; then
+      # vz + Rosetta: Cloudflare runs linux/amd64 images; this builds them on Apple silicon.
+      colima start --cpu 2 --memory 2 --disk 20 --vm-type vz --vz-rosetta
+      STARTED_COLIMA=1
+    fi
+    trap '[ -n "$STARTED_COLIMA" ] && colima stop' EXIT
+    export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" WRANGLER_DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
     npx wrangler deploy
     echo "$HASH" > .deployed-container
+    # Stop the VM now, not at exit (the page deploy may still follow).
+    if [ -n "$STARTED_COLIMA" ]; then colima stop; STARTED_COLIMA=""; fi
     # A fetcher that's awake keeps the old image until it sleeps: stop it so the next request
     # starts the new one (an in-flight download fails and its check can be retried).
     [ -s .admin_token ] && curl -s -X POST -H "x-admin-token: $(cat .admin_token)" \
