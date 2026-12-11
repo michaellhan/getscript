@@ -35,6 +35,10 @@ def die(msg):
     sys.exit(1)
 
 
+class NoCredits(SystemExit):
+    """Pangram answered 402. A SystemExit, so callers that only expect die() still stop."""
+
+
 def log(msg):
     print(f"· {msg}", file=sys.stderr, flush=True)
 
@@ -151,7 +155,11 @@ def _req(method, path, key, body=None):
         detail = e.read().decode(errors="replace")[:300]
         reasons = {401: "API key missing or invalid", 402: "out of Pangram credits",
                    403: "model not enabled for this key", 429: "rate limited"}
-        die(f"Pangram HTTP {e.code} ({reasons.get(e.code, 'request failed')}): {detail}")
+        msg = f"Pangram HTTP {e.code} ({reasons.get(e.code, 'request failed')}): {detail}"
+        if e.code == 402:
+            print(f"error: {msg}", file=sys.stderr)
+            raise NoCredits(1)
+        die(msg)
 
 
 def pangram_check(text, key):
@@ -234,9 +242,22 @@ def process(url, args, key):
         return
     if len(text.split()) < 50:
         log("heads up: under ~50 words, AI detection is unreliable")
-    if key:
-        log("sending to Pangram…")
-        r = pangram_check(text, key)
+    if args.dash or key:
+        r = None
+        if not args.dash:
+            log("sending to Pangram…")
+            try:
+                r = pangram_check(text, key)
+            except NoCredits:
+                log("the API is out of credits; using the web dashboard queue (cli/dash.py)")
+        if r is None:
+            import dash
+            r = dash.lookup(text)
+            if r is None:
+                n = dash.enqueue(text, f"aicheck:{out.name}")
+                log(f"queued for a dashboard scan ({n} queued): see cli/dash.py, then run this again")
+                return
+            log("verdict from a Pangram dashboard scan")
         print_verdict(r)
         out.with_suffix(".pangram.json").write_text(json.dumps(r, indent=2))
     else:
@@ -250,12 +271,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("urls", nargs="+", help="Instagram reel or TikTok URL(s)")
     ap.add_argument("--text-only", action="store_true", help="print the transcript, skip Pangram")
+    ap.add_argument("--dash", action="store_true",
+                    help="skip the API: use a Pangram web-dashboard scan, or queue one (cli/dash.py)")
     ap.add_argument("--cookies", metavar="BROWSER",
                     help="use logins from this browser (chrome, safari, firefox…), needed for some Instagram reels")
     args = ap.parse_args()
     if not shutil.which("yt-dlp"):
         die("yt-dlp not found (brew install yt-dlp)")
-    key = None if args.text_only else pangram_key()
+    key = None if args.text_only or args.dash else pangram_key()
     if len(args.urls) > 1 and not key and not args.text_only:
         log("no API key: only the last script will be left on the clipboard")
     for u in args.urls:

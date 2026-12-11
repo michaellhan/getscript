@@ -595,7 +595,7 @@ function rateFail(r) {
 async function pangramError(res) {
   const why = {
     401: ["no_key", "Pangram rejected the API key."],
-    402: ["no_credits", "The Pangram account is out of credits."],
+    402: ["no_credits", "Pangram checks are paused until its credits renew."],
     429: ["rate_limited", "Pangram is rate-limiting us. Try again in a minute."],
   }[res.status] || ["pangram_error", `Pangram returned an error (${res.status}).`];
   console.error("pangram", res.status, (await res.text()).slice(0, 300));

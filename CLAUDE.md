@@ -57,6 +57,11 @@ cached as `pf:`), unless the first part was already 100% AI or 100% human, where
 rest too" button instead. So one check costs at most ~$0.75; a 2-minute reel (~300 words) about $0.15.
 The rest skips the per-IP check limits but counts against the daily word cap. Scans judge the first part only. `cli/study.py` and `samples/prescreen.py` call Pangram's bulk API
 directly (20% cheaper; not capped by these; each has its own `--max-dollars`).
+When the API has no credits (402: the page then sends visitors to Pangram's own checker, scans stop with
+"paused until its credits renew"), owner checks go through the web dashboard instead, by recording and then scanning:
+`aicheck --dash` (or any aicheck that gets a 402) and `study.py check --dash` queue texts in
+`cli/dash/queue.json`; `cli/dash.py` + `cli/dash_hook.js` type them into the signed-in dashboard in the
+browser pane and store verdicts in `cli/dash/scans.json` (1 web credit per 100 words, separate pool).
 A 10-video account scan costs about $1.50-3. On 2026-11-29 sample-hunting scans (`samples/scan.py`,
 ~38 accounts, 127k words) used about $70 in one morning, before the cap existed: say the cost
 before running batches.

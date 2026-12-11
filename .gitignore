@@ -8,3 +8,4 @@ cli/transcripts/
 samples/run.log
 __pycache__/
 .impeccable/
+cli/dash/queue.json

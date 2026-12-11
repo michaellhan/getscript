@@ -203,8 +203,8 @@ def cost(words):
 
 
 def cmd_check(args):
-    key = aicheck.pangram_key()
-    if not key:
+    key = None if args.dash else aicheck.pangram_key()
+    if not key and not args.dash:
         sys.exit("no Pangram key: put it in ~/.config/aicheck/pangram_key (or set PANGRAM_API_KEY)")
     checked = {r["id"] for r in load(CHECKS) if not r.get("error")}
     spent = sum(r.get("cost", 0) for r in load(CHECKS) if not r.get("cached"))
@@ -233,6 +233,8 @@ def cmd_check(args):
             seen.add(u)
         uniq.append(r)
     rows = uniq
+    if args.dash:
+        return check_dash(rows)
     log(f"{len(rows)} to check, ${spent:.2f} spent so far, cap ${args.max_dollars:.2f}")
     if not args.one_by_one:
         return check_bulk(rows, key, spent, args.max_dollars)
@@ -279,6 +281,23 @@ def _result_row(r, text, v, c):
                             for w in v.get("windows") or []],
                    cost=c)
     return out
+
+
+def check_dash(rows):
+    """Use Pangram web-dashboard scans (cli/dash.py) instead of the API: rows with a scan get a check row
+    (cost 0, source dashboard); the rest are queued for scanning. Run again after `dash.py add`."""
+    import dash
+    got = 0
+    for r in rows:
+        text = " ".join(r["text"].split()[:WORDS_SENT])
+        v = dash.lookup(text)
+        if v:
+            append(CHECKS, {**_result_row(r, text, v, 0), "source": "dashboard"})
+            got += 1
+        else:
+            n = dash.enqueue(text, f"study:{r['id']}")
+    log(f"{got} judged from dashboard scans, {len(rows) - got} queued"
+        + (f" ({n} in the queue): scan them with cli/dash.py, then run this again" if len(rows) > got else ""))
 
 
 def check_bulk(rows, key, spent, cap):
@@ -441,6 +460,8 @@ def main():
                    help="one Pangram call per transcript instead of the (20%% cheaper) bulk API")
     c.add_argument("--popular-first", action="store_true",
                    help="most-viewed first, rotating through hashtags (so a cap cuts evenly)")
+    c.add_argument("--dash", action="store_true",
+                   help="no API: use Pangram web-dashboard scans, queueing the rest (cli/dash.py)")
     sub.add_parser("report")
     args = ap.parse_args()
     {"fetch": cmd_fetch, "transcribe": cmd_transcribe, "check": cmd_check,
