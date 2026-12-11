@@ -41,7 +41,7 @@ function progress(to, secs) {
 function busy(on) {
   document.body.classList.toggle("busy", on);
   go.disabled = on; link.disabled = on;
-  go.textContent = on ? (scanning ? "Scanning…" : "Checking…") : (scanMode ? "Scan" : "Check");
+  go.textContent = on ? (scanning ? "Scanning…" : scriptOnly ? "Getting…" : "Checking…") : (scanMode ? "Scan" : SCRIPT_MODE ? "Get script" : "Check");
   if (on) {
     $("samples").hidden = true; $("study").hidden = true; placeRecent();
     progress(0, 0);

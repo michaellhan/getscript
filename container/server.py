@@ -104,16 +104,21 @@ def pick_track(meta):
         return next((t.get("url") for t in tracks or [] if t.get("ext") == "json3" and t.get("url")), None)
     subs = {k: v for k, v in (meta.get("subtitles") or {}).items() if k != "live_chat"}
     auto = meta.get("automatic_captions") or {}
-    order = []
+    base = lambda k: k.replace("-orig", "").split("-")[0].lower()
+    # YouTube marks every auto-dubbed language "-orig" too (one video had 20), so a track is only
+    # trusted when it matches the video's language, or is the only one of its kind.
+    orig = [k for k in auto if k.endswith("-orig")]
     if lang:
-        order += [("manual", k) for k in subs if k.split("-")[0].lower() == lang]
-    order += [("manual", k) for k in subs if k.lower().startswith("en")]
-    order += [("manual", k) for k in subs]
-    order += [("auto", k) for k in auto if k.endswith("-orig")]
-    if lang:
+        order = [("manual", k) for k in subs if base(k) == lang]
+        order += [("auto", k) for k in orig if base(k) == lang]
         order += [("auto", k) for k in auto if k.lower() == lang]
-    if not lang:
-        order += [("auto", k) for k in auto if k.lower() in ("en", "en-us")]
+    else:
+        order = [("manual", k) for k in subs if base(k) == "en"]
+        order += [("manual", k) for k in subs] if len(subs) == 1 else []
+        order += [("auto", k) for k in orig] if len(orig) == 1 else [("auto", k) for k in orig if base(k) == "en"]
+    if not order and len(orig) == 1:
+        order = [("auto", orig[0])]
+    # Nothing that surely matches the spoken language: Whisper on the audio works it out instead.
     for kind, k in order:
         u = json3((subs if kind == "manual" else auto).get(k))
         if u:
