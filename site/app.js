@@ -19,6 +19,11 @@ let shareUrl = null;  // the saved-check link (?r=<id>) once a verdict is in
 let stepTimer = 0;
 let scanMode = false; // the box takes an account (@handle) instead of one video
 let scanning = false;
+// getscript: /getscript/ is this page with data-mode="script": the transcript first, the AI check
+// only on request. On /scriptcheck/ "Get the script without checking" does the same for one link.
+const SCRIPT_MODE = document.body.dataset.mode === "script";
+let scriptOnly = SCRIPT_MODE;
+let stamps = false;  // show [m:ss] before each paragraph (videos with timestamped segments)
 
 /* ---------- small helpers ---------- */
 
@@ -114,7 +119,7 @@ function fmtDur(s) {
 /* ---------- rendering ---------- */
 
 function clearResult() {
-  for (const id of ["verdict", "nokey", "note", "key", "checkCaption", "retryVerdict", "acctLink", "account", "scan"]) $(id).hidden = true;
+  for (const id of ["aiLine", "verdict", "nokey", "note", "key", "checkCaption", "retryVerdict", "acctLink", "account", "scan"]) $(id).hidden = true;
   $("script").hidden = false;
 }
 
@@ -129,6 +134,7 @@ function setMeta(t, label) {
   const box = $("meta");
   box.textContent = "";
   const bits = [];
+  if (!label && m.platform === "youtube" && m.title) bits.push(m.title);
   if (label) bits.push(label);
   else if (m.uploader || m.name) {
     const who = creatorLabel(m);
@@ -144,7 +150,7 @@ function setMeta(t, label) {
   bits.push(`${t.words} words`);
   if (!label && m.url) {
     const a = document.createElement("a");
-    a.href = m.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "post ↗";
+    a.href = m.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = m.platform === "youtube" ? "video ↗" : "post ↗";
     bits.push(a);
   }
   bits.forEach((b, i) => { if (i) box.append(" · "); box.append(b); });
@@ -161,9 +167,37 @@ function showScript(t) {
     return;
   }
   setMeta(t);
-  $("text").textContent = t.text;
+  $("tsBtn").hidden = !t.segments?.length;
+  $("text").textContent = scriptText(t);
   const cap = (t.meta?.caption || "").trim();
-  $("checkCaption").hidden = wordCount(cap) < 15;
+  $("checkCaption").hidden = scriptOnly || wordCount(cap) < 15;
+}
+
+// Timestamped segments grouped into paragraphs: a new one after a pause, or once one runs long.
+function paragraphs(t) {
+  const segs = t.segments || [];
+  if (!segs.length) return [{ at: null, text: t.text }];
+  const out = [];
+  let cur = null, lastAt = -1;
+  for (const [at, text] of segs) {
+    const len = cur ? cur.text.length : 0;
+    const ends = cur && /[.!?…]["”')]?$/.test(cur.text);
+    if (!cur || len > 900 || (len > 350 && (ends || at - lastAt > 2.5)) || (len > 150 && ends && at - lastAt > 1.5)) {
+      cur = { at, text: text };
+      out.push(cur);
+    } else cur.text += " " + text;
+    lastAt = at;
+  }
+  return out;
+}
+const clock = (s) => {
+  s = Math.floor(s || 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
+};
+function scriptText(t) {
+  if (!t?.text) return "";
+  return paragraphs(t).map((p) => (stamps && p.at != null ? `[${clock(p.at)}] ` : "") + p.text.replace(/\s+/g, " ").trim()).join("\n\n");
 }
 
 function showVerdict(v) {
@@ -285,6 +319,7 @@ async function judge(text) {
 
 // A verdict in hand, from /check or saved with the post (a link checked before answers at once).
 function showDone(v) {
+  $("aiLine").hidden = true;
   if (v.id) {
     const url = new URL(location.href);
     url.search = "";
@@ -309,6 +344,13 @@ async function run(getTranscript) {
   try {
     const t = await getTranscript();
     clearTimeout(stepTimer);
+    if (scriptOnly) {
+      clearPending();
+      showScript(t);
+      $("aiLine").hidden = !t.text;
+      status("");
+      return;
+    }
     if (t.text) savePending({ ref: t.ref || null, text: t.text, words: t.words, meta: t.meta || {} });
     else clearPending();
     showScript(t);
@@ -346,13 +388,14 @@ async function transcribeLink(u) {
 
 function checkLink(u) {
   u = (u || "").trim();
-  if (!u) { link.focus(); status("Paste a link to an Instagram reel or TikTok first.", true); return; }
+  if (!u) { link.focus(); status("Paste a link to an Instagram reel, TikTok or YouTube video first.", true); return; }
   if (!/^https?:\/\//i.test(u)) u = "https://" + u;
   link.value = u;
   syncPaste();
   const url = new URL(location.href);
   url.search = "";
   url.searchParams.set("u", u);
+  if (scriptOnly && !SCRIPT_MODE) url.searchParams.set("just", "script");
   history.replaceState(null, "", url);
   shareUrl = null;
   $("resume").hidden = true;
@@ -362,13 +405,30 @@ function checkLink(u) {
 
 /* ---------- wiring ---------- */
 
-form.addEventListener("submit", (e) => { e.preventDefault(); submit(link.value); });
+form.addEventListener("submit", (e) => { e.preventDefault(); scriptOnly = SCRIPT_MODE; submit(link.value); });
+$("getBtn").addEventListener("click", () => { scriptOnly = true; checkLink(link.value); });
+$("aiBtn").addEventListener("click", async () => {
+  if (!current?.text) return;
+  scriptOnly = false;
+  $("aiLine").hidden = true;
+  if (current.verdict) return showDone(current.verdict);
+  savePending({ ref: current.ref || null, text: current.text, words: current.words, meta: current.meta || {}, u: link.value || undefined });
+  busy(true);
+  progress(60, 0.4);
+  await judge(current.text);
+  busy(false);
+});
+$("tsBtn").addEventListener("click", () => {
+  stamps = !stamps;
+  $("tsBtn").setAttribute("aria-pressed", String(stamps));
+  if (current?.text && $("verdict").hidden) $("text").textContent = scriptText(current);
+});
 
 // Pasting a reel link into the empty box starts the check straight away.
-const looksLikePost = (s) => /^(https?:\/\/)?([\w-]+\.)*(instagram\.com|tiktok\.com)\//i.test(s.trim());
+const looksLikePost = (s) => /^(https?:\/\/)?([\w-]+\.)*(instagram\.com|tiktok\.com|youtube\.com|youtu\.be)\//i.test(s.trim());
 link.addEventListener("paste", (e) => {
   const t = (e.clipboardData?.getData("text") || "").trim();
-  if (!link.value.trim() && (looksLikePost(t) || (scanMode && t))) { e.preventDefault(); submit(t); }
+  if (!link.value.trim() && (looksLikePost(t) || (scanMode && t))) { e.preventDefault(); scriptOnly = SCRIPT_MODE; submit(t); }
 });
 
 // Drag a link anywhere onto the page.
@@ -398,7 +458,9 @@ syncPaste();
 
 $("copyBtn").addEventListener("click", async () => {
   if (!current?.text) return;
-  flash($("copyBtn"), (await copy(current.text)) ? "Copied" : "Couldn't copy", "Copy");
+  // The transcript as shown: paragraphs (and timestamps, if on) before a verdict marks it up.
+  const shown = $("verdict").hidden ? scriptText(current) : current.text;
+  flash($("copyBtn"), (await copy(shown)) ? "Copied" : "Couldn't copy", "Copy");
 });
 
 $("shareBtn").addEventListener("click", async () => {
@@ -692,9 +754,10 @@ function submit(v) {
 function setScanMode(on) {
   scanMode = on;
   $("scanOpts").hidden = !on;
-  link.placeholder = on ? "@handle or profile link" : "Paste a reel or TikTok link";
-  link.setAttribute("aria-label", on ? "Account handle or profile link" : "Reel or TikTok link");
-  go.textContent = on ? "Scan" : "Check";
+  link.placeholder = on ? "@handle or profile link" : "Paste a reel, TikTok or YouTube link";
+  link.setAttribute("aria-label", on ? "Account handle or profile link" : "Reel, TikTok or YouTube link");
+  go.textContent = on ? "Scan" : SCRIPT_MODE ? "Get script" : "Check";
+  document.body.classList.toggle("scan-mode", on);
   $("tabOne").setAttribute("aria-selected", String(!on));
   $("tabAcct").setAttribute("aria-selected", String(on));
   if ($("status").classList.contains("err")) status("");
@@ -998,13 +1061,14 @@ renderRecent();
   document.body.append(box);
 })();
 const params = new URLSearchParams(location.search);
+if (params.get("just") === "script") scriptOnly = true;
 if (params.get("s")) openScan(params.get("s"));
 else if (params.get("a")) openAccount(params.get("a"));
 else if (params.get("r")) openSaved(params.get("r"));
 else if (params.get("u")) {
   // Reloading a link mid-check: reuse the saved transcript if there is one, else rejoin the job.
   const p = loadPending();
-  if (p && p.u === params.get("u") && p.text) resume();
+  if (p && p.u === params.get("u") && p.text && !scriptOnly) resume();
   else checkLink(params.get("u"));
 } else {
   $("study").hidden = false; placeRecent();

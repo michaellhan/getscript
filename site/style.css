@@ -436,3 +436,13 @@ mark.assisted { background: color-mix(in srgb, var(--assisted-bar) 28%, transpar
 .owner-pop button { font: inherit; font-size: 0.8125rem; padding: 0.3rem 0.625rem; color: var(--bg); background: var(--text); border: 0; border-radius: 6px; cursor: pointer; }
 .owner-msg { flex-basis: 100%; font-size: 0.75rem; color: var(--error); }
 .owner-msg:empty { display: none; }
+
+/* getscript: the same page as /getscript/ (data-mode="script"), transcript first, AI check on request */
+.alt-line { margin-top: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.ai-line { margin-bottom: 2rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+.ai-note { color: var(--muted); font-size: 0.8125rem; }
+.script-tools { display: inline-flex; gap: 1rem; }
+#tsBtn[aria-pressed="true"] { color: var(--text); text-decoration-color: currentColor; }
+body[data-mode="script"] .tabs, body[data-mode="script"] #study, body[data-mode="script"] #samples,
+body[data-mode="script"] #altLine { display: none !important; }
+body.scan-mode #altLine { display: none; }

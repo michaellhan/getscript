@@ -25,7 +25,7 @@ deploy_page() {
   trap 'rm -rf "$WORK"' RETURN
   # Blobless, shallow, sparse: fetches only the scriptcheck/ folder, not the whole site.
   git clone -q --depth 1 --filter=blob:none --sparse https://github.com/michaellhan/michaellhan.github.io.git "$WORK/site"
-  git -C "$WORK/site" sparse-checkout set --no-cone /scriptcheck/
+  git -C "$WORK/site" sparse-checkout set --no-cone /scriptcheck/ /getscript/
   rm -rf "$WORK/site/scriptcheck"
   mkdir -p "$WORK/site/scriptcheck"
   cp -R "$HERE/site/." "$WORK/site/scriptcheck/"
@@ -35,14 +35,17 @@ deploy_page() {
   # The study page (study/): its css/js and data.json the same way.
   sed -E -i '' "s#(style\.css|study\.css|study\.js)\?v=[^\"]*#\1?v=$VER#g" "$WORK/site/scriptcheck/study/index.html"
   sed -E -i '' "s#data\.json\?v=[^\"]*#data.json?v=$VER#g" "$WORK/site/scriptcheck/study/study.js"
+  # /getscript/: the same page in script mode (scripts/getscript-page.mjs), assets from /scriptcheck/.
+  mkdir -p "$WORK/site/getscript"
+  node "$HERE/scripts/getscript-page.mjs" "$WORK/site/scriptcheck/index.html" > "$WORK/site/getscript/index.html"
   cd "$WORK/site"
-  git add -A scriptcheck
+  git add -A scriptcheck getscript
   if git diff --cached --quiet; then
     echo "Page already up to date."
   else
-    git commit -q -m "scriptcheck: deploy $VER"
+    git commit -q -m "scriptcheck/getscript: deploy $VER"
     git push -q origin HEAD:main
-    echo "Page deployed; https://www.michael-han.com/scriptcheck/ updates in about a minute."
+    echo "Page deployed; https://www.michael-han.com/scriptcheck/ and /getscript/ update in about a minute."
   fi
   cd "$HERE"
 }

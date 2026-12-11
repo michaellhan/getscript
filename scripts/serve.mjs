@@ -5,6 +5,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getscriptPage } from './getscript-page.mjs';
 const site = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'site');
 const port = Number(process.argv[2] || process.env.PORT || 8655);
 const LIVE = 'https://www.michael-han.com';
@@ -24,6 +25,10 @@ http.createServer(async (req, res) => {
       return res.end(Buffer.from(await up.arrayBuffer()));
     } catch (e) { res.writeHead(502); return res.end(String(e)); }
   }
+  if (p === '/getscript' || p === '/getscript/' || p === '/getscript/index.html') {
+    res.writeHead(200, { 'Content-Type': types['.html'], 'Cache-Control': 'no-store' });
+    return res.end(getscriptPage(fs.readFileSync(path.join(site, 'index.html'), 'utf8')));
+  }
   if (p === '/' || p === '/scriptcheck') { res.writeHead(302, { Location: '/scriptcheck/' }); return res.end(); }
   if (!p.startsWith('/scriptcheck/')) { res.writeHead(404); return res.end('Not found'); }
   p = p.slice('/scriptcheck'.length);
@@ -35,4 +40,4 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
   });
-}).listen(port, '127.0.0.1', () => console.log('scriptcheck at http://localhost:' + port + '/scriptcheck/'));
+}).listen(port, '127.0.0.1', () => console.log('scriptcheck at http://localhost:' + port + '/scriptcheck/ and /getscript/'));

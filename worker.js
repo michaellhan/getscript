@@ -170,13 +170,18 @@ function postKey(link) {
   if (/instagram\.com$/.test(host) && (m = u.pathname.match(/\/(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})/)))
     return `instagram/${m[1]}`;
   if (/tiktok\.com$/.test(host) && (m = u.pathname.match(/\/video\/(\d+)/))) return `tiktok/${m[1]}`;
+  if (/(^|\.)youtube\.com$/.test(host)) {
+    const v = u.searchParams.get("v") || (u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})/) || [])[1];
+    if (/^[\w-]{11}$/.test(v || "")) return `youtube/${v}`;
+  }
+  if (host === "youtu.be" && (m = u.pathname.match(/^\/([\w-]{11})/))) return `youtube/${m[1]}`;
   return null;
 }
 
 function okHost(link) {
   try {
     const h = new URL(link).hostname.toLowerCase();
-    return /(^|\.)instagram\.com$|(^|\.)tiktok\.com$|^instagr\.am$/.test(h);
+    return /(^|\.)instagram\.com$|(^|\.)tiktok\.com$|^instagr\.am$|(^|\.)youtube\.com$|^youtu\.be$/.test(h);
   } catch { return false; }
 }
 
@@ -186,7 +191,7 @@ function okHost(link) {
 async function transcribeLink(request, env, ctx, ip) {
   const { url: raw, async: isAsync } = await request.json().catch(() => ({}));
   const link = String(raw || "").trim().replace(/^http:/, "https:");
-  if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel or TikTok link.");
+  if (!okHost(link)) return oops(400, "bad_url", "Paste an Instagram reel, TikTok or YouTube link.");
 
   const key = await resolveKey(env, link);
   if (key) {
@@ -347,7 +352,13 @@ export class Jobs extends DurableObject {
       await this.ctx.storage.setAlarm(now);
       return Response.json(job);
     }
-    return Response.json((await this.ctx.storage.get("job")) || { status: "none" });
+    const job = (await this.ctx.storage.get("job")) || { status: "none" };
+    if (job.result?.chunks) {
+      const keys = [...Array(job.result.chunks).keys()].map((i) => `r${i}`);
+      const parts = await this.ctx.storage.get(keys);
+      job.result = JSON.parse(keys.map((k) => parts.get(k)).join(""));
+    }
+    return Response.json(job);
   }
 
   async alarm() {
@@ -361,7 +372,15 @@ export class Jobs extends DurableObject {
     const beat = setInterval(() => set({}).catch(() => {}), 30e3);
     try {
       const out = await runTranscription(this.env, job.link, job.key, (stage) => set({ stage }));
-      await set({ status: "done", stage: "done", result: out });
+      // A Durable Object value holds at most 128 KiB; a long video's transcript is stored in pieces.
+      const str = JSON.stringify(out);
+      if (str.length > 100_000) {
+        const n = Math.ceil(str.length / 100_000);
+        const pieces = {};
+        for (let i = 0; i < n; i++) pieces[`r${i}`] = str.slice(i * 100_000, (i + 1) * 100_000);
+        await this.ctx.storage.put(pieces);
+        await set({ status: "done", stage: "done", result: { chunks: n } });
+      } else await set({ status: "done", stage: "done", result: out });
     } catch (e) {
       await set({ status: "error", error: e.code || "internal", message: e.message || "Something broke. Try again." });
     } finally {
@@ -370,24 +389,52 @@ export class Jobs extends DurableObject {
   }
 }
 
-async function runTranscription(env, link, key, onStage) {
+// YouTube often refuses downloads from cloud IPs ("sign in to confirm you're not a bot"). Then the
+// same request goes to the fetcher on the Mac mini (container/server.py behind a Cloudflare Tunnel,
+// MINI_FETCH_URL + MINI_FETCH_KEY), which asks from a home connection.
+async function fetchMedia(env, link) {
   const fetcher = getContainer(env.FETCHER);
   await fetcher.startAndWaitForPorts?.({ ports: 8080 }).catch(() => {});
-  const res = await fetcher.fetch(new Request("http://fetcher/audio", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url: link }),
+  const body = JSON.stringify({ url: link });
+  let res = await fetcher.fetch(new Request("http://fetcher/audio", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body,
   }));
-  if (!res.ok) {
-    let body = {};
-    try { body = await res.json(); } catch {}
-    throw Object.assign(new Error(body.message || "Couldn't download that video."), { code: body.error || "fetch_failed" });
+  const youtube = /^youtube\//.test(postKey(link) || "") || /youtu\.?be/i.test(link);
+  if (!res.ok && youtube && env.MINI_FETCH_URL && [403, 502, 504].includes(res.status)) {
+    console.log("fetch: container refused YouTube, trying the mini", res.status);
+    try {
+      const mini = await fetch(env.MINI_FETCH_URL.replace(/\/$/, "") + "/audio", {
+        method: "POST", body, signal: AbortSignal.timeout(480e3),
+        headers: { "Content-Type": "application/json", "X-Fetch-Key": env.MINI_FETCH_KEY || "" },
+      });
+      if (mini.ok || mini.status < 500) res = mini;
+    } catch (e) { console.error("mini fetch", String(e)); }
   }
-  const meta = JSON.parse(atob(res.headers.get("X-Meta") || "e30="));
-  const audio = await res.arrayBuffer();
-  await onStage("transcribe");
-  const t = await whisper(env, audio);
-  const out = { ...t, meta };
+  if (!res.ok) {
+    let b = {};
+    try { b = await res.json(); } catch {}
+    throw Object.assign(new Error(b.message || "Couldn't download that video."), { code: b.error || "fetch_failed" });
+  }
+  return res;
+}
+
+async function runTranscription(env, link, key, onStage) {
+  const res = await fetchMedia(env, link);
+  let out;
+  if ((res.headers.get("Content-Type") || "").includes("json")) {
+    // A YouTube video's own captions: no Whisper needed.
+    const { captions, meta } = await res.json();
+    const segments = captions.segments || [];
+    const text = segments.map((s) => s[1]).join(" ").replace(/\s+/g, " ").trim();
+    out = { text, words: text ? text.split(" ").length : 0, language: captions.lang || null,
+      duration: meta.duration || null, segments, source: captions.kind === "auto" ? "youtube-auto" : "youtube-captions", meta };
+  } else {
+    const meta = JSON.parse(atob(res.headers.get("X-Meta") || "e30="));
+    const audio = await res.arrayBuffer();
+    await onStage("transcribe");
+    out = { ...(await whisper(env, audio)), source: "whisper", meta };
+  }
+  const meta = out.meta;
   // Short links (vm.tiktok.com/…) have no id in them; the downloader reports the real one.
   const ref = key || (meta.platform && meta.id ? `${meta.platform}/${meta.id}` : null);
   if (ref) {
@@ -463,12 +510,35 @@ async function runWhisper(env, audio) {
     { code: "transcribe_failed", detail: String(last?.message || last).slice(0, 200) });
 }
 
+// The fetcher's MP3 is 32 kbps CBR (4,000 bytes a second), so a long one is cut into ~10-minute
+// pieces at MP3 frame starts and each piece goes to Whisper on its own, timestamps shifted back.
+const CHUNK_BYTES = 2_400_000;
+function mp3Chunks(audio) {
+  const b = new Uint8Array(audio);
+  if (b.length <= CHUNK_BYTES * 1.2) return [[audio, 0]];
+  const out = [];
+  let start = 0;
+  while (start < b.length) {
+    let end = Math.min(start + CHUNK_BYTES, b.length);
+    if (b.length - end < CHUNK_BYTES * 0.2) end = b.length;
+    while (end < b.length && !(b[end] === 0xff && (b[end + 1] & 0xe0) === 0xe0)) end++;
+    out.push([audio.slice(start, end), start / 4000]);
+    start = end;
+  }
+  return out;
+}
+
 async function whisper(env, audio) {
-  const r = await runWhisper(env, audio);
-  const segs = Array.isArray(r.segments) ? r.segments : null;
-  let text;
+  const parts = [];
+  for (const [piece, offset] of mp3Chunks(audio)) parts.push([await runWhisper(env, piece), offset]);
+  const r = parts[0][0];
+  const segs = parts.every(([p]) => Array.isArray(p.segments))
+    ? parts.flatMap(([p, off]) => p.segments.map((s) => ({ ...s, start: (s.start || 0) + off, end: (s.end || 0) + off })))
+    : null;
+  if (!segs && parts.length > 1) r.text = parts.map(([p]) => String(p.text || "").trim()).join(" ");
+  let text, kept = null;
   if (segs) {
-    text = segs.filter((s) => {
+    kept = segs.filter((s) => {
       const t = String(s.text || "").trim();
       const norm = t.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
       const dur = Math.max((s.end || 0) - (s.start || 0), 0.1);
@@ -477,7 +547,8 @@ async function whisper(env, audio) {
       if (dur > 8 && words / dur < 0.3) return false;
       if ((s.no_speech_prob || 0) > 0.6 && (s.avg_logprob || 0) < -1) return false;
       return true;
-    }).map((s) => s.text.trim()).join(" ");
+    });
+    text = kept.map((s) => s.text.trim()).join(" ");
   } else {
     text = String(r.text || "").trim();
   }
@@ -486,7 +557,8 @@ async function whisper(env, audio) {
     text,
     words: text ? text.split(" ").length : 0,
     language: r.transcription_info?.language || null,
-    duration: r.transcription_info?.duration || null,
+    duration: parts.length > 1 ? audio.byteLength / 4000 : r.transcription_info?.duration || null,
+    ...(kept ? { segments: kept.map((s) => [Math.round(s.start * 10) / 10, s.text.trim()]) } : {}),
   };
 }
 

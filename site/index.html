@@ -5,7 +5,7 @@
   <link rel="canonical" href="https://www.michael-han.com/scriptcheck/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Script check: was this reel written by AI?</title>
-  <meta name="description" content="Paste an Instagram reel or TikTok link to find out whether a person or AI wrote what's said in it.">
+  <meta name="description" content="Paste an Instagram reel, TikTok or YouTube link to find out whether a person or AI wrote what's said in it.">
   <meta property="og:title" content="Script check">
   <meta property="og:description" content="Was this reel's script written by AI? Paste the link and find out.">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f7f5">
@@ -18,7 +18,7 @@
   <main>
     <div class="crumb"><a href="/">← Michael Han</a></div>
     <h1>Script check</h1>
-    <p class="tagline">Was this reel written by AI? Paste an Instagram or TikTok link to find out, or scan a whole account.</p>
+    <p class="tagline">Was this reel written by AI? Paste an Instagram, TikTok or YouTube link to find out, or scan a whole account.</p>
 
     <div class="tabs" role="tablist" aria-label="What to check">
       <button type="button" role="tab" id="tabOne" aria-selected="true" aria-controls="form">One video</button>
@@ -27,7 +27,7 @@
 
     <form id="form" class="ask" autocomplete="off" novalidate>
       <div class="field" id="drop">
-        <input id="link" type="text" inputmode="url" enterkeyhint="go" placeholder="Paste a reel or TikTok link" aria-label="Reel or TikTok link" spellcheck="false" autocapitalize="off">
+        <input id="link" type="text" inputmode="url" enterkeyhint="go" placeholder="Paste a reel, TikTok or YouTube link" aria-label="Reel, TikTok or YouTube link" spellcheck="false" autocapitalize="off">
         <button type="button" id="pasteBtn" class="paste" hidden>Paste</button>
       </div>
       <button id="go" class="go" type="submit">Check</button>
@@ -36,6 +36,7 @@
     <p class="under">
       <span id="status" class="status" role="status" aria-live="polite"></span>
     </p>
+    <p id="altLine" class="alt-line">Just want the words? <button id="getBtn" class="textlink" type="button">Get the script without checking</button></p>
 
     <div id="scanOpts" class="scan-opts" hidden>
       <p>Checks the 10 most viewed of their last 50 videos (30 seconds or longer) and averages the verdicts. Type an @handle or paste a profile link.</p>
@@ -102,10 +103,12 @@
         <p class="actions"><button id="retryVerdict" class="textlink" type="button" hidden>Try again</button></p>
       </div>
 
+      <p id="aiLine" class="ai-line" hidden><button id="aiBtn" class="go" type="button">Check if AI wrote it</button> <span class="ai-note">Runs it through Pangram's AI detector.</span></p>
+
       <section id="script" class="script" aria-labelledby="script-h">
         <div class="script-head">
           <h2 id="script-h">Transcript</h2>
-          <button id="copyBtn" class="textlink" type="button">Copy</button>
+          <span class="script-tools"><button id="tsBtn" class="textlink" type="button" aria-pressed="false" hidden>Timestamps</button> <button id="copyBtn" class="textlink" type="button">Copy</button></span>
         </div>
         <p id="meta" class="meta"></p>
         <div id="text" class="text"></div>
