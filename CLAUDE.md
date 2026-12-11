@@ -1,11 +1,36 @@
-# scriptcheck
+# getscript (formerly scriptcheck)
 
-Checks whether a reel or TikTok script was written by AI: link → yt-dlp audio → Whisper transcript →
-Pangram verdict. Live at https://www.michael-han.com/scriptcheck/ (page) and `/scriptcheck/api/*` (Worker).
+Gets the script of a reel, TikTok or YouTube video, and checks whether AI wrote it: link → yt-dlp
+(YouTube: the video's own captions first) → Whisper transcript → Pangram verdict, the last step only on
+request at /getscript/. Live at https://www.michael-han.com/getscript/ (transcript first, "Check if AI
+wrote it" button), https://www.michael-han.com/scriptcheck/ (the AI check; "Get the script without
+checking" skips Pangram, `?just=script`) and `/scriptcheck/api/*` (Worker, still under that path).
 
-This repo is the source. It moved out of `~/projects/sites/website` on 2026-11-29 (history kept; each old
-commit notes its website hash). `website/scriptcheck/` is now only the deployed copy of `site/`:
-never edit it there, it is overwritten on every deploy.
+This repo is the source (GitHub `michaellhan/getscript`, renamed from scriptcheck on 2026-12-11; folder
+`~/projects/ai/getscript`, with a symlink at the old `ai/scriptcheck` so old venv and data paths still
+work). It moved out of `~/projects/sites/website` on 2026-11-29 (history kept; each old commit notes its
+website hash). `website/scriptcheck/` and `website/getscript/` are only deployed copies of `site/`:
+never edit them there, they are overwritten on every deploy. `/getscript/index.html` is built from
+`site/index.html` by `scripts/getscript-page.mjs` (title, words, `data-mode="script"`; assets load from
+`/scriptcheck/`), so change the page in `site/` only.
+
+## YouTube
+
+- Container `/audio` on a YouTube link: `yt-dlp -J`, then the best caption track as json3 (uploaded
+  captions in the video's language, then English, then any; else automatic captions in the spoken
+  language, `*-orig`), returned as JSON segments, no Whisper and no length limit. No captions: audio up
+  to 30 minutes, which the Worker sends to Whisper in ~10-minute pieces (`mp3Chunks`). The image has
+  `deno` (yt-dlp's YouTube player solver).
+- YouTube often blocks cloud IPs. When the container answers 403/502/504 for a YouTube link, the
+  Worker retries on the Mac mini: `container/server.py` itself, launchd `local.getscript.fetcher`
+  (`mini/fetcher.sh`, loopback port 8767, from the mini's clone `~/projects/ai/getscript`, restarts
+  itself when repo-sync changes server.py) behind Cloudflare Tunnel `getscript`
+  (`local.getscript.tunnel`, `~/.cloudflared/getscript.yml`, hostname getscript-fetch.michael-han.com).
+  Requests need the key in the mini's `~/.getscript-fetch-key` = Worker secret `MINI_FETCH_KEY`
+  (`MINI_FETCH_URL` = the hostname). Logs: mini `~/Library/Logs/getscript/`. It uses Homebrew's
+  yt-dlp and deno there (`brew upgrade yt-dlp` when YouTube breaks it).
+- Transcripts keep `segments` ([start, text]) for the page's paragraphs and Timestamps toggle; a job
+  result over 100 KB is stored in pieces in the Jobs Durable Object (128 KiB value limit).
 
 ## Layout
 
